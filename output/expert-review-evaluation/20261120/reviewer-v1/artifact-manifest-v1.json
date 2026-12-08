@@ -1,0 +1,65 @@
+{
+  "scope": "Current offline evaluation deliverables only; historical case artifacts are not modified.",
+  "files": [
+    {
+      "path": "scripts/evaluate_research_cases.py",
+      "bytes": 32450,
+      "sha256": "35bb7ee45d1fd32fbd4054ca01f9c96d64ca5e6bcd86f3ab2f93f88c72121cc4"
+    },
+    {
+      "path": "tests/test_research_case_evaluation.py",
+      "bytes": 9245,
+      "sha256": "a24d3f023d9d4c1236827aa7e3f76689ebc77375b72158fd9c42d3fe93b1f0c8"
+    },
+    {
+      "path": "docs/RESEARCH-CASE-EVALUATION.md",
+      "bytes": 8854,
+      "sha256": "3fbbc86428c33ecb79c486c1a8e23ff76884aaa01e90f20ae873bf4a9cad4781"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/A-revision.json",
+      "bytes": 3607,
+      "sha256": "37ceb9780ee15269e46a1b5686919941ec7eec7a9f706d147e12508e82d51709"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/A-REVISION.md",
+      "bytes": 2479,
+      "sha256": "2fd71471625f8433dda806a94503aaa32e48a8ec4d511fd0c8255a2ca962160b"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/evaluation-run.log",
+      "bytes": 375,
+      "sha256": "8798ffc50a0ae3bac893796935dd7202b75edc5891057e681a0012153fd28323"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/evaluation.json",
+      "bytes": 29934,
+      "sha256": "28b811b899b97dc7786733c7cf914a75b8d7e3521c49fa20db38c8882b1f4be3"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/tests.log",
+      "bytes": 2996,
+      "sha256": "da164c84f465c2fdc766412471a6816dde28b0833449c98566d5deafee39560f"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/primary-reading/A-26.png",
+      "bytes": 299231,
+      "sha256": "fe5d8370a6f78ea53539d0517438647a6d234035b0cbc7130671a19eb049414a"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/primary-reading/A-27.png",
+      "bytes": 251316,
+      "sha256": "b2fdb3b1f9560cc6f478342b5ee4ab921127733f0a34fa7c7f42e26c2f104318"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/primary-reading/B-03.png",
+      "bytes": 315910,
+      "sha256": "1b222146c98f179b6cbb342064905af9687da989b47388d5e0d7d09b1204f5cb"
+    },
+    {
+      "path": "output/expert-review-evaluation/20261120/primary-reading/B-04.png",
+      "bytes": 249237,
+      "sha256": "99a44a28519916fb4651cea0a5f2aa5d6027b9447893b3005117faa26cb453c0"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>提议审阅 · 研证</title><link rel="stylesheet" href="/static/showcase.css"><script src="/static/proposal-review.js" defer></script></head>
+<body><header><div class="wrap top"><a class="brand" href="/">研证 <span>VERITHEO</span></a><a href="/#benchmark">返回实证评估 ↗</a></div></header>
+<main class="wrap"><div class="intro"><p class="kicker">项目审阅</p><h1>交给 Codex 审阅</h1><p>把当前提议和可定位的证据交给独立审阅者，分别记录证据质量、研究判断和下一步。</p></div>
+<p id="notice" role="status" aria-live="polite">正在读取项目…</p>
+<section class="sources" id="exchange" hidden><h2>审阅当前材料</h2>
+<p>下载材料，作为附件交给 Codex，要求按文件内的格式返回 JSON。保存该 JSON 后在下方导入。材料含研究问题、候选方向和已确认笔记的摘录。</p>
+<div class="review-actions"><a id="packet" class="review-link" download>下载审阅材料 ↓</a><label for="review-file">导入 Codex 返回的 JSON<input id="review-file" type="file" accept=".json,application/json"></label></div>
+<div id="online" hidden><p id="online-scope"></p><button type="button" id="run-review">发送当前材料并在线审阅</button></div></section>
+<section class="sources"><h2>审阅意见</h2><div id="records"></div></section></main></body></html>

@@ -1,0 +1,28 @@
+{
+  "run_at": "2026-11-30T16:23:26.942827+00:00",
+  "scope": "新建缓存目录，两次运行同一固定引理；操作系统文件缓存未重置。",
+  "toolchain": "leanprover/lean4:v4.33.1",
+  "case": "nat_add_zero",
+  "runs": [
+    {
+      "status": "passed",
+      "audited": true,
+      "duration_ms": 3168.078,
+      "auditor_olean_cached": false,
+      "auditor_build_duration_ms": 1681.79,
+      "preparation_duration_ms": 1046.815,
+      "case_duration_ms": 144.598,
+      "timeout_phase": null
+    },
+    {
+      "status": "passed",
+      "audited": true,
+      "duration_ms": 1259.163,
+      "auditor_olean_cached": true,
+      "auditor_build_duration_ms": 0.0,
+      "preparation_duration_ms": 984.773,
+      "case_duration_ms": 124.748,
+      "timeout_phase": null
+    }
+  ]
+}

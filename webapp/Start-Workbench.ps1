@@ -21,7 +21,7 @@ try {
     $researchStatus = $null
 }
 
-if ($researchStatus -and $researchStatus.mode -in @('demo', 'qwen') -and $researchStatus.storage -eq 'sqlite') {
+if ($researchStatus -and $researchStatus.mode -in @('demo', 'qwen', 'deepseek') -and $researchStatus.storage -eq 'sqlite') {
     if (-not $researchStatus.build -or $researchStatus.build.id -ne $researchExpectedBuild) {
         Write-Host '检测到研证仍在运行旧版本，尚未加载本次更新。' -ForegroundColor Yellow
         Write-Host '请在原启动窗口按 Ctrl+C 停止，再重新运行本启动器。研究记录会保留。'

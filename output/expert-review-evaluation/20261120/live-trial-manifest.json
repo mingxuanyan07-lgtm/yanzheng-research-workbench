@@ -1,0 +1,36 @@
+{
+  "schema": "live-public-review-trials-v1",
+  "actual_requests": 3,
+  "first_requests": 2,
+  "explicit_operator_repairs": 1,
+  "contract_passed_outputs": 2,
+  "automatically_accepted": 0,
+  "credential_value_scan": "passed",
+  "files": [
+    {
+      "path": "live-trials/A-trial.json",
+      "bytes": 54641,
+      "sha256": "cba77aa102566a5f4e279a2169773d7c340292ad2bca3ee4bbcb014bbd7cd614"
+    },
+    {
+      "path": "live-trials/B-trial.json",
+      "bytes": 53624,
+      "sha256": "b9fa73c1a477638f2eec0fc9f634618955a2fc65da865d6447c5a7f6943db606"
+    },
+    {
+      "path": "live-trials/summary.json",
+      "bytes": 1073,
+      "sha256": "3c1b4a3d17dd29750302010f57fb82ee33f8cf3210ae3e93b7ad8e97eba84d0b"
+    },
+    {
+      "path": "live-repair-A/A-trial.json",
+      "bytes": 55540,
+      "sha256": "ec97e06b9b61f01a6d945d9bd653857b1d88366692e69fae1a2c6b1ef9631617"
+    },
+    {
+      "path": "live-repair-A/summary.json",
+      "bytes": 654,
+      "sha256": "fe167be6f145d6f6d9bb548a2fececa68ea14fab089c4b970f350de508d60048"
+    }
+  ]
+}

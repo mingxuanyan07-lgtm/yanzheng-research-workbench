@@ -169,6 +169,30 @@ class ModelApiTest(unittest.TestCase):
         self.assertEqual(saved["direction_map"]["provenance"]["generator"], "qwen")
         self.assertEqual(len(saved["model_calls"]), 1)
 
+    def test_model_config_endpoint_persists_deepseek_without_leaking_key(self):
+        import tempfile
+        from model_service import ModelService
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / ".env"
+            real_service = ModelService(env_file=env_path, environ={})
+            local_client = TestClient(create_app(Path(tmp) / "cfg.db", model_client=real_service))
+            ds_secret = "sk-deepseek-api-endpoint-test-123456"
+            res = local_client.post("/api/model/config", json={
+                "provider": "deepseek",
+                "api_key": ds_secret,
+                "model": "deepseek-chat",
+                "base_url": "https://api.deepseek.com",
+            })
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertNotIn(ds_secret, res.text)
+            body = res.json()
+            self.assertEqual(body["status"]["mode"], "deepseek")
+            self.assertEqual(body["status"]["capabilities"]["direction_generation"], "deepseek_available")
+            self.assertTrue(body["config"]["providers"]["deepseek"]["has_key"])
+            get_res = local_client.get("/api/model/config")
+            self.assertEqual(get_res.status_code, 200)
+            self.assertNotIn(ds_secret, get_res.text)
+
 
 if __name__ == "__main__":
     unittest.main()

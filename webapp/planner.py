@@ -218,31 +218,34 @@ def apply_result(project, payload, call_record):
         raise ValueError("只有成功的模型调用可以更新候选。")
     updated = copy.deepcopy(project)
     stamp = engine.now()
+    is_deepseek = facts["provider"] == "deepseek"
+    provider_label = "DeepSeek" if is_deepseek else "千问"
+    generator_id = "deepseek" if is_deepseek else "qwen"
     previous = copy.deepcopy(updated["direction_map"])
     updated.setdefault("direction_versions", []).append({
         "id": uuid.uuid4().hex, "archived_at": stamp,
-        "reason": "qwen_replanned", "direction_map": previous,
+        "reason": "deepseek_replanned" if is_deepseek else "qwen_replanned", "direction_map": previous,
     })
     record = updated["direction_map"]
     record["topics"] = proposal["topics"]
     for topic in record["topics"]:
         topic["known_work"] = "模型提出的待检索背景（本轮未核查文献）：" + topic["known_work"]
-        topic["risks"].append("千问生成的暂定规划；尚未建立文献支持、执行实验或证明，须由研究者独立核查。")
+        topic["risks"].append(f"{provider_label}生成的暂定规划；尚未建立文献支持、执行实验或证明，须由研究者独立核查。")
     record["recommendation"] = proposal["recommendation"]
     record["selected_topic_id"] = None
     record["intake"]["known"].pop("selection_basis", None)
     record["intake"]["known"].pop("selection_reason", None)
     generation_id = uuid.uuid4().hex
     record["provenance"].update({
-        "generator": "qwen", "external_model_api_called": True,
+        "generator": generator_id, "external_model_api_called": True,
         "generation_id": generation_id, "model_call_id": facts["id"],
         "model": facts["model"], "provider": facts["provider"],
         "generated_at": stamp, "prompt_version": facts["prompt_version"],
     })
-    record["next_action"] = "核查千问提出的候选与资料，再由你选择方向；当前未执行实验或证明。"
+    record["next_action"] = f"核查{provider_label}提出的候选与资料，再由你选择方向；当前未执行实验或证明。"
     facts.setdefault("application_status", "applied")
     _append_call(updated, facts)
-    engine.add_event(updated, "qwen_directions_generated", "千问生成 3 个暂定候选（模型：" + facts["model"] + "）；已保留上一版方向，尚未建立来源证据或执行实验。")
+    engine.add_event(updated, "qwen_directions_generated", f"{provider_label}生成 3 个暂定候选（模型：" + facts["model"] + "）；已保留上一版方向，尚未建立来源证据或执行实验。")
     engine.assert_valid(record)
     project.clear()
     project.update(updated)
@@ -254,12 +257,13 @@ def apply_failure(project, call_record):
     facts = _call_facts(call_record)
     if facts["status"] == "success" and facts.get("application_status") != "discarded_conflict":
         raise ValueError("成功且已应用的调用不能作为失败历史保存。")
+    provider_label = "DeepSeek" if facts.get("provider") == "deepseek" else "千问"
     updated = copy.deepcopy(project)
     _append_call(updated, facts)
     if facts["status"] == "success":
-        summary = "千问调用成功，但研究记录在请求期间已更新，本次候选未应用；保留当前候选和选择。"
+        summary = f"{provider_label}调用成功，但研究记录在请求期间已更新，本次候选未应用；保留当前候选和选择。"
     else:
-        summary = "千问规划未应用；保留当前候选和选择。错误类型：" + facts.get("error_code", "request_failed") + "。"
+        summary = f"{provider_label}规划未应用；保留当前候选和选择。错误类型：" + facts.get("error_code", "request_failed") + "。"
     engine.add_event(updated, "qwen_generation_not_applied", summary)
     project.clear()
     project.update(updated)

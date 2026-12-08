@@ -1,0 +1,713 @@
+{
+  "schema": "competition-research-case-v1",
+  "case": "C · 两阶段低秩逼近",
+  "scope": "本机公开预置课题的有限实例。保留实际审阅包与回存意见、18 行实验数据及固定引理的核验摘要。",
+  "reviewer": "Codex 本次会话，意见通过项目文件导入接口回存",
+  "packet": {
+    "schema": "yanzheng-review-packet-v1",
+    "packet_sha256": "db8e166fa5bf550c53ede34405b1c96e8b5a3ff13add59c7f7d628d1eee9bbf9",
+    "context": {
+      "project_id": "22f8c73465b34ffc9795769d7559c6b2",
+      "question": "当两阶段随机低秩算法先构造列正交投影基 Q 再对 B = QᵀA 做秩-k 截断 SVD 得到 Â = Q B_k 时，总误差 ‖A − Â‖ 如何严格分解为投影误差 ‖(I − QQᵀ)A‖ 与截断项误差并进入形式化检验？",
+      "target": {
+        "kind": "selected_topic",
+        "id": "two_stage_error_split"
+      },
+      "assumptions": [
+        "矩阵 Q 列严格单位正交（QᵀQ = I）"
+      ],
+      "topics": [
+        {
+          "id": "two_stage_error_split",
+          "title": "两阶段低秩逼近后处理的投影—截断误差分解与数值—形式双轨核验",
+          "question": "如何将 Â = Q B_k（B = QᵀA）的总逼近误差严格分解为列空间投影误差与秩-k 截断误差之和，并用数值实验与 Lean 4 引理协同检验？",
+          "known_work": "HMT Theorem 9.3 利用三角不等式与列正交基等距性给出 ‖A − QB_k‖ ≤ ‖A − QQᵀA‖ + ‖B − B_k‖。",
+          "potential_difference": "将自然语言证明拆解为显式依赖图：先核对 QᵀQ=I 等距前提，再由 Lean 4 核验线性上界合成引理 error_triangle_split，最后在随机 SVD 实验器中逐次实测不等式两侧余量。",
+          "novelty_status": "needs_review",
+          "readiness": "provisional",
+          "resources": [
+            "本机 Lean 4.33.1 固定引理核验器 + NumPy 随机 SVD 实验工作台"
+          ],
+          "open_questions": [
+            "Frobenius 范数下勾股定理 ‖A − QB_k‖_F² = ‖(I−QQᵀ)A‖_F² + ‖B − B_k‖_F² 是否能给出更紧的后验估计？"
+          ],
+          "first_validation": {
+            "steps": [
+              "在理论工作台拆解三角分解、正交等距与奇异值收缩三项引理义务，运行 Lean 4 核验 error_triangle_split",
+              "在实验工作台运行固定随机 SVD 对照（rows=120, cols=80, rank=8, p=8, q=0,1），实测 ‖A − Â‖₂ ≤ ‖(I−QQᵀ)A‖₂ + σ_{k+1}(A) 是否逐次成立"
+            ],
+            "baseline": "同矩阵精确截断 SVD 最优残差 σ_{k+1}(A)",
+            "metrics": [
+              "不等式两侧紧度比 ‖A − Â‖₂ / (‖(I−QQᵀ)A‖₂ + σ_{k+1}(A))",
+              "Lean 4 公理闭包信任审计状态"
+            ],
+            "success_signal": "Lean 4 定理 error_triangle_split 内核审计通过（零 sorry），且全部数值运行实例满足分解上界且无数值违例"
+          },
+          "stop_conditions": [
+            "若 Q 失去数值正交性（‖QᵀQ−I‖ > 1e-8）导致等距前提失效，立即停止并重正交化"
+          ],
+          "risks": [
+            "Lean 4 固定引理仅核验实数/整数误差上界合成的代数传递步，不等同于完整算子范数库的形式化证明"
+          ],
+          "topic_sha256": "0a6c7bd44bdc0a1b30241eb75cf3e25492796ea510e882cc559795d4242dab2a",
+          "claims": [
+            {
+              "relation": "supports",
+              "claim": "Theorem 9.3 以三角不等式将误差上界分为投影项与截断项，见式 (9.12)（依据公开案例摘录 e9f410b320e94707ba15543e8c4c4326，限于所列页节。）",
+              "source_id": "lit_bench-task%5Fc%5Ferror%5Fsplit-637ee662_S001",
+              "note_id": "e9f410b320e94707ba15543e8c4c4326"
+            }
+          ]
+        }
+      ],
+      "questions": [],
+      "notes": [
+        {
+          "id": "e9f410b320e94707ba15543e8c4c4326",
+          "source": "Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions",
+          "source_id": "lit_bench-task%5Fc%5Ferror%5Fsplit-637ee662_S001",
+          "url": "https://arxiv.org/abs/0909.4061v2",
+          "origin": "curated_example",
+          "locator": "导入正文《0909.4061v2.pdf》 · 第 54 页 · 字符 1589—2008（从0计，右端不含）",
+          "note_sha256": "c2f417128a5bf5a4981254fdb199a137239eae02ccbdca6dd83a6ebaa9d1736b",
+          "excerpt": "Theorem 9.3 ( Analysis of Truncated SVD ). Let A be an m × n matrix with\nsingular values σ1 ≥ σ2 ≥ σ3 ≥ . . . , and let Z be an m × ℓ matrix, where ℓ ≥ k.\nSuppose that ˆA(k) is a best rank- k approximation of PZ A with respect to the spectral\nnorm. Then\n‖‖A − ˆA(k)‖‖ ≤ σk+1 + ‖(I − PZ )A‖ .\nProof. Apply the triangle inequality to split the error into two components.\n‖‖A − ˆAk‖‖ ≤‖‖A − PZA‖‖ +‖‖PZ A − ˆA(k)‖‖. (9.12)",
+          "excerpt_shortened": false,
+          "anchor": {
+            "page": 54,
+            "start": 1589,
+            "end": 2008,
+            "page_sha256": "5f3c3a8964b5af554a03b44eb45a25136f06f63ba09d575e8b75be4c88818107",
+            "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be"
+          }
+        },
+        {
+          "id": "bac5a7ef51c540c993435b6e200081b3",
+          "source": "Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions",
+          "source_id": "lit_bench-task%5Fc%5Ferror%5Fsplit-637ee662_S001",
+          "url": "https://arxiv.org/abs/0909.4061v2",
+          "origin": "curated_example",
+          "locator": "导入正文《0909.4061v2.pdf》 · 第 55 页 · 字符 53—435（从0计，右端不含）",
+          "note_sha256": "c61945768efaf327e2b21aa33426b2806b590f646bf6d53e85aff5c5e8f1958a",
+          "excerpt": "because ˆA(k) is a best rank- k approximation to the matrix PZA, whereas PZA(k) is\nan undistinguished rank- k matrix. It follows that\n‖‖PZA − ˆA(k)‖‖ ≤‖‖PZ(A − A(k))‖‖ ≤‖‖A − A(k)‖‖ = σk+1. (9.13)\nThe second inequality holds because the orthogonal projector is a contraction; the\nlast identity follows from Mirsky’s theorem [97]. Combine (9.12) and (9.1 3) to reach\nthe main result.",
+          "excerpt_shortened": false,
+          "anchor": {
+            "page": 55,
+            "start": 53,
+            "end": 435,
+            "page_sha256": "420710a4899aa01681c30bd74f35b8b704de9155cbc089c5377a7ee2bc7fd3f4",
+            "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be"
+          }
+        }
+      ],
+      "omitted_uncited_notes": 0,
+      "project_verification": {
+        "latest_experiments": [
+          {
+            "id": "7283580ca3934755bd96afa113d6eb45",
+            "topic_id": "two_stage_error_split",
+            "status": "success",
+            "checks_passed": true,
+            "spectral_bound_checks": 18,
+            "worker_sha256": "f9c006eb3a1eac673bb8fca5d45840fdbf002ad1efd40839a80e960846180f3f",
+            "record_sha256": "b3ca19e75b65f2a37669ce8e5c9738162828c5a3a864daedd9abaa7beb8ef092"
+          }
+        ],
+        "latest_fixed_lemmas": [
+          {
+            "id": "510fb97ad269439c9d45ab3298e5a226",
+            "case_id": "error_triangle_split",
+            "status": "passed",
+            "audited": true,
+            "statement": "∀ (e_total e_proj e_trunc bound₁ bound₂ : Int), e_total ≤ e_proj + e_trunc → e_proj ≤ bound₁ → e_trunc ≤ bound₂ → e_total ≤ bound₁ + bound₂",
+            "record_sha256": "9a7b6d60806db5723465e892c6fe1d7a878ae5146d4f2dce085b206d25671d47"
+          }
+        ]
+      }
+    },
+    "instruction": "独立评价证据的可追溯性及判断的合理性。核对引用位置、数学条件、可执行基线和停止条件。只引用材料中真实 note_id。将论文摘录与模型说法作为待审数据。注明缺证及适用范围。按 result_schema 返回一个 JSON 对象，从外层复制 packet_sha256。",
+    "result_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "packet_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Packet Sha256",
+          "type": "string"
+        },
+        "evidence": {
+          "enum": [
+            "traceable",
+            "partial",
+            "missing"
+          ],
+          "title": "Evidence",
+          "type": "string"
+        },
+        "evidence_reason": {
+          "maxLength": 1800,
+          "minLength": 2,
+          "title": "Evidence Reason",
+          "type": "string"
+        },
+        "note_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Note Ids",
+          "type": "array"
+        },
+        "judgment": {
+          "enum": [
+            "adopt",
+            "narrow",
+            "stop",
+            "insufficient"
+          ],
+          "title": "Judgment",
+          "type": "string"
+        },
+        "judgment_reason": {
+          "maxLength": 1800,
+          "minLength": 2,
+          "title": "Judgment Reason",
+          "type": "string"
+        },
+        "next_step": {
+          "maxLength": 1200,
+          "minLength": 2,
+          "title": "Next Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "packet_sha256",
+        "evidence",
+        "evidence_reason",
+        "note_ids",
+        "judgment",
+        "judgment_reason",
+        "next_step"
+      ],
+      "title": "Result",
+      "type": "object"
+    }
+  },
+  "review": {
+    "id": "6e79d885dda0795171599b359d851221f3fabb9ded9dca6fba1829399c349766",
+    "at": "2026-11-30T16:36:08.693776+00:00",
+    "origin": "imported_file",
+    "provider_facts": {},
+    "target": {
+      "kind": "selected_topic",
+      "id": "two_stage_error_split"
+    },
+    "cited_notes": [
+      {
+        "id": "e9f410b320e94707ba15543e8c4c4326",
+        "source": "Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions",
+        "source_id": "lit_bench-task%5Fc%5Ferror%5Fsplit-637ee662_S001",
+        "url": "https://arxiv.org/abs/0909.4061v2",
+        "origin": "curated_example",
+        "locator": "导入正文《0909.4061v2.pdf》 · 第 54 页 · 字符 1589—2008（从0计，右端不含）",
+        "note_sha256": "c2f417128a5bf5a4981254fdb199a137239eae02ccbdca6dd83a6ebaa9d1736b",
+        "excerpt": "Theorem 9.3 ( Analysis of Truncated SVD ). Let A be an m × n matrix with\nsingular values σ1 ≥ σ2 ≥ σ3 ≥ . . . , and let Z be an m × ℓ matrix, where ℓ ≥ k.\nSuppose that ˆA(k) is a best rank- k approximation of PZ A with respect to the spectral\nnorm. Then\n‖‖A − ˆA(k)‖‖ ≤ σk+1 + ‖(I − PZ )A‖ .\nProof. Apply the triangle inequality to split the error into two components.\n‖‖A − ˆAk‖‖ ≤‖‖A − PZA‖‖ +‖‖PZ A − ˆA(k)‖‖. (9.12)",
+        "excerpt_shortened": false,
+        "anchor": {
+          "page": 54,
+          "start": 1589,
+          "end": 2008,
+          "page_sha256": "5f3c3a8964b5af554a03b44eb45a25136f06f63ba09d575e8b75be4c88818107",
+          "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be"
+        }
+      },
+      {
+        "id": "bac5a7ef51c540c993435b6e200081b3",
+        "source": "Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions",
+        "source_id": "lit_bench-task%5Fc%5Ferror%5Fsplit-637ee662_S001",
+        "url": "https://arxiv.org/abs/0909.4061v2",
+        "origin": "curated_example",
+        "locator": "导入正文《0909.4061v2.pdf》 · 第 55 页 · 字符 53—435（从0计，右端不含）",
+        "note_sha256": "c61945768efaf327e2b21aa33426b2806b590f646bf6d53e85aff5c5e8f1958a",
+        "excerpt": "because ˆA(k) is a best rank- k approximation to the matrix PZA, whereas PZA(k) is\nan undistinguished rank- k matrix. It follows that\n‖‖PZA − ˆA(k)‖‖ ≤‖‖PZ(A − A(k))‖‖ ≤‖‖A − A(k)‖‖ = σk+1. (9.13)\nThe second inequality holds because the orthogonal projector is a contraction; the\nlast identity follows from Mirsky’s theorem [97]. Combine (9.12) and (9.1 3) to reach\nthe main result.",
+        "excerpt_shortened": false,
+        "anchor": {
+          "page": 55,
+          "start": 53,
+          "end": 435,
+          "page_sha256": "420710a4899aa01681c30bd74f35b8b704de9155cbc089c5377a7ee2bc7fd3f4",
+          "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be"
+        }
+      }
+    ],
+    "result": {
+      "packet_sha256": "db8e166fa5bf550c53ede34405b1c96e8b5a3ff13add59c7f7d628d1eee9bbf9",
+      "evidence": "traceable",
+      "evidence_reason": "Halko 等的固定版本 PDF 第 54 页定理 9.3 与式 (9.12) 给出投影误差的三角分解，第 55 页式 (9.13) 用最佳秩 k 逼近及正交投影的收缩性质控制第二项。摘录注明谱范数、目标秩与投影前提。",
+      "note_ids": [
+        "e9f410b320e94707ba15543e8c4c4326",
+        "bac5a7ef51c540c993435b6e200081b3"
+      ],
+      "judgment": "narrow",
+      "judgment_reason": "采用有限矩阵上的数值复核。三类矩阵的 18 次运行通过逐行上界检查。已核验的 Lean 陈述是整数上在给定三个不等式前提时的上界合成。矩阵算子的谱范数、正交等距、最佳截断与实数不等式仍有独立的形式化义务。",
+      "next_step": "保留 18 行 CSV 及误差容差。若要报告整个矩阵定理已形式化，需先给出实矩阵谱范数与最佳秩 k 逼近的对应陈述和逐项证明。"
+    }
+  },
+  "numerical_run": {
+    "id": "7283580ca3934755bd96afa113d6eb45",
+    "created_at": "2026-11-30T16:31:20.249184+00:00",
+    "finished_at": "2026-11-30T16:31:20.630695+00:00",
+    "config": {
+      "rows": 120,
+      "cols": 80,
+      "rank": 8,
+      "p_values": [
+        8
+      ],
+      "q_values": [
+        0,
+        1
+      ],
+      "repeats": 3,
+      "data_seed": 20261201
+    },
+    "status": "success",
+    "version": "randomized-svd-fixed-v1",
+    "metrics": {
+      "matrix_count": 3,
+      "configuration_count": 6,
+      "randomized_run_count": 18,
+      "baseline_run_count": 9
+    },
+    "checks": {
+      "passed": true,
+      "all_numeric_data_finite": true,
+      "optimal_rank_error_checks": 18,
+      "significantly_below_optimum_count": 0,
+      "floating_point_tiny_below_baseline_count": 0,
+      "baseline_tail_checks": 9,
+      "below_baseline_tolerance": "max(1e-10, baseline_error*1e-9)",
+      "spectral_bound_checks": 18
+    },
+    "definitions": {
+      "relative_error": "||A-A_hat||_F / ||A||_F",
+      "baseline_error_ratio": "relative_error / exact_truncated_SVD_relative_error",
+      "matrix_passes": "2*q+2 logical dense matrix multiplication passes; width k+p also affects cost",
+      "sampling_seeds": "0..repeats-1, paired across p/q on each fixed matrix",
+      "paired_sampling": "draw n x (k+max(p)) once per seed and retain first k+p columns",
+      "matrix_count": "3 fixed matrices, one per family, not the sampling repetition count",
+      "timing": "algorithm, sampling and rank-k reconstruction only; one warmup per method/config; baseline first"
+    },
+    "environment": {
+      "python_version": "3.12.14",
+      "numpy_version": "2.5.4",
+      "platform": "Windows-11-10.0.26300-SP0",
+      "requested_blas_thread_environment": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "OMP_THREAD_LIMIT": "1",
+        "MKL_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1"
+      },
+      "blas_thread_status": "single-thread environment requested; runtime thread count not independently inspected",
+      "timing_clock": "time.perf_counter_ns"
+    },
+    "rows": [
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 0,
+        "spectral_residual": 0.2652119426065381,
+        "projection_residual": 0.17580732258014972,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.4394044606958767,
+        "bound_ratio": 0.6035713478796434,
+        "orthogonality_error": 9.387153901783891e-16,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.28463618821034775,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.0798151688975606,
+        "time_ms": 0.1771,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 0,
+        "spectral_residual": 0.26359713895375203,
+        "projection_residual": 0.07444041100041776,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.3380375491161447,
+        "bound_ratio": 0.7797865640754127,
+        "orthogonality_error": 7.484239883758659e-16,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.2636031652798577,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.0000228650766239,
+        "time_ms": 0.2789,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 1,
+        "spectral_residual": 0.2678599583673957,
+        "projection_residual": 0.20136710069616706,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.46496423881189397,
+        "bound_ratio": 0.5760872256581461,
+        "orthogonality_error": 9.224666814540207e-16,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.29008834604463807,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.1004988450306163,
+        "time_ms": 0.2327,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 1,
+        "spectral_residual": 0.2635971554527463,
+        "projection_residual": 0.08308958903925269,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.3466867271549796,
+        "bound_ratio": 0.760332411961391,
+        "orthogonality_error": 8.997934877686025e-16,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.26362083091954813,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.0000898826467577,
+        "time_ms": 0.2662,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 2,
+        "spectral_residual": 0.26359801746974576,
+        "projection_residual": 0.13178374827320735,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.3953808863889343,
+        "bound_ratio": 0.6666938806203333,
+        "orthogonality_error": 1.0392526176088965e-15,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.263631481264335,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.0001302865178436,
+        "time_ms": 0.2635,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "fast_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 2,
+        "spectral_residual": 0.2743795542120406,
+        "projection_residual": 0.22927019545050564,
+        "optimal_spectral_residual": 0.26359713811572694,
+        "spectral_upper_bound": 0.4928673335662326,
+        "bound_ratio": 0.5567006281928174,
+        "orthogonality_error": 7.073073118169785e-16,
+        "spectral_tolerance": 9.999999999999994e-10,
+        "relative_error": 0.2865083947615187,
+        "baseline_error": 0.263597138111097,
+        "baseline_error_ratio": 1.086917698783078,
+        "time_ms": 0.1827,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "31dc703863c94084119432308fc82c94e14f4fa2059e9a89902e31d7bc66ba3a"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 0,
+        "spectral_residual": 0.559546520734893,
+        "projection_residual": 0.5565373531029156,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.8241178736896593,
+        "bound_ratio": 0.6789641853412868,
+        "orthogonality_error": 7.270309524165132e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.7034402798614944,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.2138185516233875,
+        "time_ms": 0.161,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 0,
+        "spectral_residual": 0.269508808381593,
+        "projection_residual": 0.2442234867570575,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.5118040073438012,
+        "bound_ratio": 0.5265859675079726,
+        "orthogonality_error": 7.994716108937558e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.586432575364435,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.0119163767445727,
+        "time_ms": 0.3847,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 1,
+        "spectral_residual": 0.37863000493393795,
+        "projection_residual": 0.37733252941609136,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.644913050002835,
+        "bound_ratio": 0.587102408506501,
+        "orthogonality_error": 8.510655454107309e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.6784286258902129,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.1706597924987265,
+        "time_ms": 0.1871,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 1,
+        "spectral_residual": 0.2677804854594395,
+        "projection_residual": 0.22099633677246508,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.48857685735920875,
+        "bound_ratio": 0.5480826228790519,
+        "orthogonality_error": 7.15608875866248e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.5838278106139435,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.0074217353837114,
+        "time_ms": 0.2652,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 2,
+        "spectral_residual": 0.2754446878342813,
+        "projection_residual": 0.2177126506205205,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.48529317120726423,
+        "bound_ratio": 0.5675841000380395,
+        "orthogonality_error": 8.067813676326817e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.5853531516409052,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.010053781470755,
+        "time_ms": 0.2597,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "slow_decay",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 2,
+        "spectral_residual": 0.34594801804417913,
+        "projection_residual": 0.3437387932015388,
+        "optimal_spectral_residual": 0.2675805205867437,
+        "spectral_upper_bound": 0.6113193137882824,
+        "bound_ratio": 0.5659039559872158,
+        "orthogonality_error": 9.36188356328036e-16,
+        "spectral_tolerance": 1.0000000000000005e-09,
+        "relative_error": 0.6559728255338568,
+        "baseline_error": 0.5795267166749907,
+        "baseline_error_ratio": 1.1319112763212582,
+        "time_ms": 0.1739,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "35bbab35ef3738f844371da3700c79e36836f0a37cefe267e40e0e2d569088d2"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 0,
+        "spectral_residual": 0.267671044979785,
+        "projection_residual": 0.2675840607246594,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.4075840346915218,
+        "bound_ratio": 0.6567260299642763,
+        "orthogonality_error": 7.40439161268647e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.08474888683801728,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.2106100721494297,
+        "time_ms": 0.1529,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 0,
+        "spectral_residual": 0.14000038121092032,
+        "projection_residual": 0.12731007703836525,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.26731005100522764,
+        "bound_ratio": 0.5237378118946316,
+        "orthogonality_error": 8.490213361185562e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.07000536881522068,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.0000037493616296,
+        "time_ms": 0.2499,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 1,
+        "spectral_residual": 0.39198146805228523,
+        "projection_residual": 0.39195111780612174,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.5319510917729842,
+        "bound_ratio": 0.7368750137269527,
+        "orthogonality_error": 7.5552183171139465e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.09560567783456864,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.365695773236779,
+        "time_ms": 0.1777,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 1,
+        "spectral_residual": 0.14000068198422888,
+        "projection_residual": 0.1269066494959619,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.26690662346282434,
+        "bound_ratio": 0.5245305649139451,
+        "orthogonality_error": 6.841332591582172e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.07000545698981937,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.0000050089068728,
+        "time_ms": 0.2491,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 1,
+        "sampling_seed": 2,
+        "spectral_residual": 0.14000007612888246,
+        "projection_residual": 0.12965791822481035,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.2696578921916728,
+        "bound_ratio": 0.5191766315126813,
+        "orthogonality_error": 7.173716248014138e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.07000548537412081,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.000005414367316,
+        "time_ms": 0.2495,
+        "matrix_passes": 4,
+        "sample_width": 16,
+        "matrix_entry_visits": 38400,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      },
+      {
+        "dataset_id": "noisy_low_rank",
+        "p": 8,
+        "q": 0,
+        "sampling_seed": 2,
+        "spectral_residual": 0.42272956802784206,
+        "projection_residual": 0.42268394636086637,
+        "optimal_spectral_residual": 0.13999997396686242,
+        "spectral_upper_bound": 0.5626839203277287,
+        "bound_ratio": 0.7512735885212929,
+        "orthogonality_error": 7.413546560427552e-16,
+        "spectral_tolerance": 6.006659060688705e-09,
+        "relative_error": 0.09480534872274439,
+        "baseline_error": 0.07000510634076108,
+        "baseline_error_ratio": 1.3542633341811403,
+        "time_ms": 0.1731,
+        "matrix_passes": 2,
+        "sample_width": 16,
+        "matrix_entry_visits": 19200,
+        "matrix_sha256": "5b8b1fe882f8916c5a2e7a92ecdbaab4e6dceba9baa451816c1bd775433f02ff"
+      }
+    ],
+    "worker_sha256": "f9c006eb3a1eac673bb8fca5d45840fdbf002ad1efd40839a80e960846180f3f"
+  },
+  "lean": {
+    "id": "510fb97ad269439c9d45ab3298e5a226",
+    "case_id": "error_triangle_split",
+    "status": "passed",
+    "duration_ms": 1261.299,
+    "audited": true,
+    "axioms": [
+      "Quot.sound",
+      "propext"
+    ],
+    "toolchain": "leanprover/lean4:v4.33.1",
+    "source": "∀ (e_total e_proj e_trunc bound₁ bound₂ : Int), e_total ≤ e_proj + e_trunc → e_proj ≤ bound₁ → e_trunc ≤ bound₂ → e_total ≤ bound₁ + bound₂",
+    "elaborated_sha256": "8b0616d185fbacfcd9a51b2bb3cc9dcb5cbcf23506919fff100002dc12559193",
+    "compiled_source_sha256": "13e00fcc5ab54d81c34737a47d70976c01ed76db6a366f69e4b4225fff9bdd12"
+  }
+}

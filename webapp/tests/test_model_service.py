@@ -295,6 +295,49 @@ class ModelServiceTest(unittest.TestCase):
         self.assertIsNone(record["request_id"])
         self.assert_secret_absent(service.status())
 
+    def test_deepseek_provider_payload_and_local_config_persistence_never_echo_secrets(self):
+        ds_key = "sk-deepseek-fixture-secret-987654321"
+        calls = []
+
+        def handler(request):
+            calls.append(request)
+            self.assertEqual(str(request.url), "https://api.deepseek.com/chat/completions")
+            self.assertEqual(request.headers["authorization"], "Bearer " + ds_key)
+            payload = json.loads(request.content)
+            self.assertEqual(payload["model"], "deepseek-chat")
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+            self.assertIs(payload["stream"], False)
+            self.assertNotIn("enable_thinking", payload)
+            self.assertNotIn("enable_search", payload)
+            return httpx.Response(200, json=good_response(model="deepseek-chat"), headers={"x-request-id": "ds-req-1"})
+
+        service = self.service(handler, environ={})
+        summary = service.update_local_config(provider="deepseek", api_key=ds_key, model="deepseek-chat")
+        self.assertEqual(summary["active_provider"], "deepseek")
+        self.assertTrue(summary["providers"]["deepseek"]["has_key"])
+        self.assertNotIn(ds_key, json.dumps(summary))
+
+        status = service.status()
+        self.assertEqual(status["provider"], "deepseek")
+        self.assertTrue(status["configured"])
+        self.assertNotIn(ds_key, json.dumps(status))
+
+        parsed, record = service.complete(self.messages)
+        self.assertEqual(parsed, {"topics": []})
+        self.assertEqual(record["provider"], "deepseek")
+        self.assertEqual(record["model"], "deepseek-chat")
+        self.assertEqual(len(calls), 1)
+
+        # Updating model without re-sending api_key preserves stored DeepSeek key in .env.
+        summary2 = service.update_local_config(provider="deepseek", api_key="", model="deepseek-reasoner")
+        self.assertEqual(summary2["providers"]["deepseek"]["model"], "deepseek-reasoner")
+        self.assertTrue(summary2["providers"]["deepseek"]["has_key"])
+        self.assertNotIn(ds_key, json.dumps(summary2))
+
+        # Reject non-official DeepSeek endpoints.
+        with self.assertRaises(ValueError):
+            service.update_local_config(provider="deepseek", api_key=ds_key, base_url="https://evil.example.com/v1")
+
 
 if __name__ == "__main__":
     unittest.main()

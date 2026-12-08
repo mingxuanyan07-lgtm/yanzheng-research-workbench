@@ -66,6 +66,20 @@ async function run(){
   assert.ok((await page.locator(".journey-stages").textContent()).includes("1 条已确认笔记"));
   const audit=await(await page.request.get(base+"/__research_qa__")).json();
   assert.equal(audit.import_operations,1);assert.equal(audit.search_operations,1);assert.equal(audit.model_operations,1);assert.equal(audit.model_network_calls,0);
+  const validationPanel=page.locator("#project-content .model-validation-panel");
+  await validationPanel.locator("summary").first().click();
+  assert.ok((await validationPanel.textContent()).includes("科学"),"validation separates scientific judgment from mechanical checks");
+  const refreshed=page.waitForResponse(response=>response.url().endsWith("/validation")&&response.request().method()==="GET");
+  await validationPanel.locator('[data-action="validation-refresh"]').click();
+  const validationResponse=await refreshed;
+  assert.equal(validationResponse.status(),200);
+  const validationReport=await validationResponse.json();
+  assert.equal(validationReport.schema_version,"model-validation-pipeline-v1");
+  assert.ok(validationReport.lanes.every(lane=>lane.scientific_validity==="not_automatically_verified"));
+  const afterValidation=await(await page.request.get(base+"/__research_qa__")).json();
+  assert.equal(afterValidation.model_operations,audit.model_operations,"refresh must not run the model");
+  assert.equal(afterValidation.search_operations,audit.search_operations,"refresh must not run retrieval");
+  await page.screenshot({path:path.join(output,"validation-pipeline.png")});
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(addBanner);await page.locator(".research-journey").scrollIntoViewIfNeeded();
   const overflow=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,elements:[...document.querySelectorAll("body *")].filter(el=>el.getClientRects().length&&el.getBoundingClientRect().right>innerWidth+1).map(el=>({tag:el.tagName,id:el.id,class:typeof el.className==="string"?el.className:"",parent:el.parentElement?.className,text:el.textContent.slice(0,250),width:el.getBoundingClientRect().width,right:el.getBoundingClientRect().right})).slice(0,40)}));
@@ -73,7 +87,7 @@ async function run(){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"390px page has no horizontal overflow");
   await page.screenshot({path:path.join(output,"mobile-journey.png")});
   assert.deepEqual(errors,[]);
-  fs.writeFileSync(path.join(output,"validation.json"),JSON.stringify({status:"passed",fixture:"synthetic_offline",checks:["five phases","exact import","unconfirmed abstract draft","reading confirmation","single-step search","evidence revision preview","explicit accept","selection","actual Markdown download","refresh recovery","390px overflow","no browser errors"],audit},null,2));
+  fs.writeFileSync(path.join(output,"validation.json"),JSON.stringify({status:"passed",fixture:"synthetic_offline",checks:["five phases","exact import","unconfirmed abstract draft","reading confirmation","single-step search","evidence revision preview","explicit accept","selection","actual Markdown download","refresh recovery","validation trace refresh","no tools from validation GET","scientific judgment separate","390px overflow","no browser errors"],audit},null,2));
   console.log(JSON.stringify({status:"passed",output,audit}));
 }
 run().catch(async error=>{fs.writeFileSync(path.join(output,"failure.txt"),error.stack+"\n"+logs);if(browser?.qaPage)await browser.qaPage.screenshot({path:path.join(output,"failure.png")}).catch(()=>{});console.error(error.stack);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();server.kill();fs.writeFileSync(path.join(output,"server.log"),logs);});

@@ -29,8 +29,17 @@ MEMORY_BYTES = 2 * 1024 * 1024 * 1024
 PROCESS_MEMORY_BYTES = 1536 * 1024 * 1024
 APPROVED_AXIOMS = ("Classical.choice", "Quot.sound", "propext")
 POLICY_ID = "lean-core-standard-axioms-v1"
-REVIEW_LOCK_SHA256 = "89b3b006c2a3e370dc48ac57817fe5b7c26cc0a6a82b878cbc205baf2c768360"
+REVIEW_LOCK_SHA256 = "cf511bd857d6ed74e12e4187c312ad5ea63f079a2e2bea758ec54e9d10e65435"
 AUDIT_PREFIX = "YANZHENG_LEAN_AUDIT "
+AUDITOR_BUILD_SECONDS = 45.0
+PREPARATION_SECONDS = 60.0
+PROBE_SECONDS = 5.0
+PROCESS_CLEANUP_SECONDS = 3.0
+# Probe + its cleanup + compiler cleanup + bounded Python/serialization margin.
+WORKER_OVERHEAD_SECONDS = PROBE_SECONDS + 3 * PROCESS_CLEANUP_SECONDS + 4.0
+READY_FILENAME = "yanzheng-prelude-ready-v1"
+READY_CONTENT = "fixed-reviewed-prelude-ready-v1"
+LEAN_HEARTBEAT_THOUSANDS = 200000
 
 
 def sha256(data):
@@ -209,7 +218,8 @@ def process_evidence(result):
     """JSON-safe bounded raw transport and process diagnostics."""
     value = {key: result[key] for key in ("exit_code", "timed_out", "output_limited", "start_error",
              "duration_ms", "limiter", "limiter_applied", "tree_termination_requested", "tree_termination_confirmed") if key in result}
-    for key in ("phase_ms", "process", "command", "cwd", "reader_complete", "read_errors", "output_observed_bytes", "cleanup"):
+    for key in ("phase_ms", "process", "command", "cwd", "reader_complete", "read_errors", "output_observed_bytes", "cleanup",
+                "case_started", "timeout_phase", "preparation_duration_ms", "case_duration_ms"):
         if key in result:
             value[key] = result[key]
     for key in ("stdout", "stderr"):
@@ -218,7 +228,8 @@ def process_evidence(result):
     return value
 
 
-def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_bytes=MAX_OUTPUT_BYTES):
+def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_bytes=MAX_OUTPUT_BYTES,
+                    readiness_file=None, preparation_seconds=None):
     """Drain pipes with live caps, enforce wall time, and terminate descendants.
 
     All callers supply fixed trusted commands. The Windows worker reads stdin
@@ -226,6 +237,12 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
     POSIX children inherit limits set by the isolated worker and share its group.
     """
     started = time.perf_counter()
+    if readiness_file is not None:
+        readiness_file = Path(readiness_file)
+        if (readiness_file.parent.resolve() != Path(cwd).resolve() or readiness_file.exists()
+                or type(preparation_seconds) not in (int, float)
+                or not math.isfinite(preparation_seconds) or not 0 < preparation_seconds <= PREPARATION_SECONDS):
+            raise ValueError("Invalid fixed preparation boundary")
     chunks = {"stdout": bytearray(), "stderr": bytearray()}
     overflow = threading.Event()
     job = None
@@ -239,6 +256,17 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
     result = {"exit_code": None, "timed_out": False, "output_limited": False,
               "started": False, "limiter": "windows_job" if os.name == "nt" else "posix_process_group",
               "limiter_applied": False, "start_error": None, "tree_termination_confirmed": None}
+    ready = False
+    def observe_ready():
+        nonlocal ready
+        if readiness_file is not None and not ready:
+            try:
+                if (not readiness_file.is_symlink() and readiness_file.stat().st_size == len(READY_CONTENT)
+                        and readiness_file.read_bytes() == READY_CONTENT.encode("ascii")):
+                    ready = True
+                    mark("preparation_finished")
+            except (OSError, ValueError):
+                pass
     def mark(name):
         phases[name] = round((time.perf_counter() - started) * 1000, 3)
     def read_pipe(pipe, key):
@@ -261,7 +289,7 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
     def stop():
         nonlocal cleanup_deadline
         if cleanup_deadline is None:
-            cleanup_deadline = time.perf_counter() + 3
+            cleanup_deadline = time.perf_counter() + PROCESS_CLEANUP_SECONDS
         if job and assigned:
             result["tree_termination_requested"] = bool(job.kill())
         elif proc and os.name != "nt":
@@ -303,7 +331,7 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
         except BrokenPipeError:
             pass
         mark("input_closed")
-        deadline = started + timeout_seconds
+        deadline = started + (preparation_seconds if readiness_file is not None else timeout_seconds)
         while proc.poll() is None:
             if overflow.is_set():
                 result["output_limited"] = True
@@ -313,13 +341,25 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
                 break
             if time.perf_counter() >= deadline:
                 result["timed_out"] = True
+                if readiness_file is not None:
+                    result["timeout_phase"] = "verification" if ready else "preparation"
                 result["process"]["before_stop"] = _process_snapshot(proc)
                 mark("deadline_detected")
                 stop()
                 break
+            if readiness_file is not None and not ready:
+                observe_ready()
+                if ready:
+                    # A single transition, with a hard total ceiling. Only the
+                    # trusted prelude writes this private per-run marker; it is
+                    # not a proof result and cannot grant repeated extensions.
+                    deadline = min(started + preparation_seconds + timeout_seconds,
+                                   time.perf_counter() + timeout_seconds)
             time.sleep(0.01)
+        if not result["timed_out"]:
+            observe_ready()
         if cleanup_deadline is None:
-            cleanup_deadline = time.perf_counter() + 3
+            cleanup_deadline = time.perf_counter() + PROCESS_CLEANUP_SECONDS
         proc.wait(timeout=max(0, cleanup_deadline - time.perf_counter()))
         mark("process_reaped")
         result["process"]["after_exit"] = _process_snapshot(proc)
@@ -370,6 +410,11 @@ def bounded_process(command, *, input_bytes=b"", cwd, env, timeout_seconds, max_
                   phase_ms=phases, command=list(command), cwd=str(cwd),
                   read_errors=read_errors, output_observed_bytes=observed,
                   duration_ms=round((time.perf_counter() - started) * 1000, 3))
+    if readiness_file is not None:
+        result["case_started"] = ready
+        result["preparation_duration_ms"] = phases.get("preparation_finished", result["duration_ms"])
+        result["case_duration_ms"] = (round(max(0, phases.get("process_reaped", result["duration_ms"])
+                                                   - result["preparation_duration_ms"]), 3) if ready else 0)
     return result
 
 
@@ -452,10 +497,15 @@ def probe_environment():
         record["error_code"] = "toolchain_missing"
         return record
     # Avoid elan selection and downloads: execute a local concrete binary only.
-    result = bounded_process([str(binary), "--version"], cwd=PROJECT, env=clean_environment(binary), timeout_seconds=5)
+    result = bounded_process([str(binary), "--version"], cwd=PROJECT, env=clean_environment(binary), timeout_seconds=PROBE_SECONDS)
     text = result["stdout"].decode("utf-8", errors="replace").strip()
     record["probe_process"] = process_evidence(result)
     record["lean_version"] = text
+    if (result["timed_out"] or result["start_error"] or result["output_limited"]
+            or not result["limiter_applied"] or result.get("tree_termination_confirmed") is not True
+            or result.get("reader_complete") is not True):
+        record["error_code"] = "toolchain_probe_failed"
+        return record
     if result["exit_code"] != 0 or "version 4.33.1," not in text or ("commit " + LEAN_COMMIT) not in text:
         record["error_code"] = "toolchain_mismatch" if result["exit_code"] == 0 else "toolchain_probe_failed"
         return record
@@ -493,7 +543,67 @@ def _trust(audit):
     return result
 
 
-def _compile(source, binary, timeout_seconds):
+def _ensure_audit_cache(binary, files, *, timeout_seconds=AUDITOR_BUILD_SECONDS):
+    """Build or verify a SHA-256-locked Audit.olean so runs do not re-elaborate Audit.lean."""
+    scratch = (PROJECT / ".runtime").resolve()
+    if not scratch.is_relative_to(PROJECT.resolve()):
+        raise OSError("Invalid fixed Lean scratch directory")
+    scratch.mkdir(parents=True, exist_ok=True)
+    audit_code = reviewed_text("Audit.lean", files)
+    audit_sha = sha256(audit_code.encode("utf-8"))
+    bin_sha = sha256(binary.read_bytes())
+    cache_root = (scratch / "audit-cache").resolve()
+    cache_dir = (cache_root / f"{audit_sha[:12]}-{bin_sha[:12]}").resolve()
+    if not cache_dir.is_relative_to(scratch):
+        raise OSError("Invalid audit cache path")
+    meta_path = cache_dir / "audit-cache.json"
+    olean_path = cache_dir / "Audit.olean"
+    if meta_path.is_file() and olean_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if (isinstance(meta, dict)
+                    and meta.get("audit_sha256") == audit_sha
+                    and meta.get("binary_sha256") == bin_sha
+                    and meta.get("lean_commit") == LEAN_COMMIT
+                    and sha256(olean_path.read_bytes()) == meta.get("olean_sha256")):
+                return {"available": True, "cache_dir": cache_dir, "cache_hit": True, "build_duration_ms": 0.0}
+        except (OSError, ValueError, TypeError):
+            pass
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="audit-build-", dir=scratch) as build_tmp:
+        build_dir = Path(build_tmp).resolve()
+        src_file = build_dir / "Audit.lean"
+        out_file = build_dir / "Audit.olean"
+        src_file.write_text(audit_code, encoding="utf-8", newline="\n")
+        env = clean_environment(binary)
+        env.update(TMP=str(build_dir), TEMP=str(build_dir))
+        command = [str(binary), "-t", "1", "-M", "512", "-j", "1",
+                   "-R", str(build_dir), "-o", str(out_file), str(src_file)]
+        build_res = bounded_process(command, cwd=build_dir, env=env, timeout_seconds=timeout_seconds)
+        if (build_res["timed_out"] or build_res["start_error"] or not build_res["limiter_applied"] or build_res["output_limited"]
+                or build_res["exit_code"] != 0 or not out_file.is_file()):
+            return {"available": False, "cache_hit": False, "timed_out": bool(build_res["timed_out"]),
+                    "build_duration_ms": build_res["duration_ms"]}
+        olean_bytes = out_file.read_bytes()
+        olean_sha = sha256(olean_bytes)
+        staged_olean = cache_dir / f"Audit.{os.getpid()}.tmp"
+        staged_meta = cache_dir / f"audit-cache.{os.getpid()}.tmp"
+        staged_olean.write_bytes(olean_bytes)
+        os.replace(staged_olean, olean_path)
+        staged_meta.write_text(json.dumps({
+            "schema_version": "1.0",
+            "audit_sha256": audit_sha,
+            "binary_sha256": bin_sha,
+            "lean_commit": LEAN_COMMIT,
+            "olean_sha256": olean_sha,
+        }, ensure_ascii=False), encoding="utf-8")
+        os.replace(staged_meta, meta_path)
+        return {"available": True, "cache_dir": cache_dir, "cache_hit": False,
+                "build_duration_ms": build_res["duration_ms"]}
+
+
+def _compile(source, binary, timeout_seconds, *, audit_cache_dir=None):
     # Keep scratch inside this independent project. Some managed Windows
     # sessions provide a TEMP directory inaccessible to nested child processes.
     scratch = (PROJECT / ".runtime").resolve()
@@ -505,11 +615,29 @@ def _compile(source, binary, timeout_seconds):
         path.write_text(source, encoding="utf-8", newline="\n")
         env = clean_environment(binary)
         env.update(TMP=directory, TEMP=directory)
+        if audit_cache_dir is not None:
+            env["LEAN_PATH"] = str(audit_cache_dir)
         # Trust the pinned bundled imports. In this Windows installation the
         # trust-0 import recheck blocks; new local declarations remain checked
         # by Lean's kernel and the fixed target's axiom closure is still audited.
-        command = [str(binary), "-t", "1", "-M", "512", "-j", "1", "-T", "200000", "--json", str(path)]
-        return bounded_process(command, cwd=directory, env=env, timeout_seconds=timeout_seconds)
+        command = [str(binary), "-t", "1", "-M", "512", "-j", "1", "-T", str(LEAN_HEARTBEAT_THOUSANDS), "--json", str(path)]
+        return bounded_process(command, cwd=directory, env=env, timeout_seconds=timeout_seconds,
+                               readiness_file=Path(directory) / READY_FILENAME,
+                               preparation_seconds=PREPARATION_SECONDS)
+
+
+def compilation_source(case, files):
+    """Precompiled locked auditor import, fixed readiness write, reviewed body and target.
+
+    Audit.lean is still verified against reviewed-sources.json before compilation,
+    while importing its hash-verified Audit.olean avoids re-elaborating Lean's
+    metaprogramming command on every case invocation.
+    """
+    reviewed_text("Audit.lean", files)
+    case_code = reviewed_text(case["file"], files)
+    marker = f'#eval IO.FS.writeFile "{READY_FILENAME}" "{READY_CONTENT}"'
+    return ("import Audit\n\n" + marker + "\n\n" + case_code.rstrip()
+            + "\n\n#yanzheng_audit " + case["target"] + "\n")
 
 
 def execute(case_id, *, timeout_seconds=10.0):
@@ -524,10 +652,13 @@ def execute(case_id, *, timeout_seconds=10.0):
               "execution": {"compiler_started": False, "exit_code": None, "timed_out": False,
                             "output_limited": False, "resource_limits": {
                                 "wall_seconds": timeout_seconds, "compiler_wall_seconds": timeout_seconds, "lean_memory_mb": 512,
+                                "preparation_wall_seconds": PREPARATION_SECONDS,
+                                "total_compiler_wall_seconds": PREPARATION_SECONDS + timeout_seconds,
                                 "job_memory_bytes": MEMORY_BYTES, "process_memory_bytes": PROCESS_MEMORY_BYTES,
                                 "cpu_seconds": 40,
                                 "output_bytes_per_stream": MAX_OUTPUT_BYTES, "lean_threads": 1,
-                                "allocation_limit_per_task": 200000, "kernel_trust_level": 1,
+                                "allocation_limit_per_task": LEAN_HEARTBEAT_THOUSANDS * 1000,
+                                "allocation_limit_thousands_per_task": LEAN_HEARTBEAT_THOUSANDS, "kernel_trust_level": 1,
                                 "is_general_security_sandbox": False}}}
     def finish(status, code=None):
         result["status"] = status
@@ -546,24 +677,39 @@ def execute(case_id, *, timeout_seconds=10.0):
     if not result["environment"]["available"]:
         return finish("unavailable", result["environment"].get("error_code", "toolchain_missing"))
     try:
-        audit_code = reviewed_text("Audit.lean", result["source"]["files"])
-        case_code = reviewed_text(case["file"], result["source"]["files"])
+        source = compilation_source(case, result["source"]["files"])
     except (OSError, ValueError):
         return finish("unavailable", "reviewed_sources_changed")
-    source = (audit_code.rstrip() + "\n\n" + case_code.rstrip() + "\n\n#yanzheng_audit " + case["target"] + "\n")
     result["source"]["sha256"] = sha256(source.encode("utf-8"))
     # Generated source is exclusively the locked auditor + reviewed body + fixed target.
     binary = _lean_candidate()
     try:
-        execution = _compile(source, binary, timeout_seconds)
+        result["execution"]["resource_limits"]["auditor_build_wall_seconds"] = AUDITOR_BUILD_SECONDS
+        cache_info = _ensure_audit_cache(binary, result["source"]["files"])
+        result["execution"]["auditor_olean_cached"] = bool(cache_info.get("cache_hit"))
+        result["execution"]["auditor_build_duration_ms"] = round(float(cache_info.get("build_duration_ms", 0.0)), 3)
+        if not cache_info.get("available"):
+            result["execution"].update(case_started=False, timed_out=bool(cache_info.get("timed_out")),
+                                       timeout_phase="auditor_build" if cache_info.get("timed_out") else None)
+            return finish("unavailable", "preparation_timeout" if cache_info.get("timed_out") else "auditor_cache_unavailable")
+        execution = _compile(source, binary, timeout_seconds, audit_cache_dir=cache_info["cache_dir"])
     except OSError:
         return finish("unavailable", "scratch_or_process_unavailable")
+    result["source"]["compilation_unit"] = source
+    status, code = audit_execution(result, execution, case["target"])
+    return finish(status, code)
+
+
+def audit_execution(result, execution, target):
+    """Classify a compiler result against exactly one expected theorem and audit."""
     for key in ("exit_code", "timed_out", "output_limited", "limiter", "limiter_applied", "tree_termination_confirmed"):
         result["execution"][key] = execution[key]
     result["execution"]["compiler_started"] = execution["started"] and execution["limiter_applied"]
     result["execution"]["compiler_duration_ms"] = execution["duration_ms"]
+    for key in ("case_started", "preparation_duration_ms", "case_duration_ms", "timeout_phase"):
+        if key in execution:
+            result["execution"][key] = execution[key]
     result["execution"]["process"] = process_evidence(execution)
-    result["source"]["compilation_unit"] = source
     text = execution["stdout"].decode("utf-8", errors="replace")
     audits = []
     for line in text.splitlines():
@@ -590,38 +736,42 @@ def execute(case_id, *, timeout_seconds=10.0):
     if execution["stderr"]:
         result["diagnostics"].append({"severity": "error", "message": execution["stderr"].decode("utf-8", errors="replace")})
     if execution["timed_out"]:
-        return finish("timeout", "wall_timeout")
+        if execution.get("timeout_phase") == "preparation":
+            return "unavailable", "preparation_timeout"
+        return "timeout", "wall_timeout"
     if execution["start_error"] or not execution["limiter_applied"]:
-        return finish("unavailable", "resource_limiter_or_process_start_failed")
+        return "unavailable", "resource_limiter_or_process_start_failed"
     if execution["output_limited"]:
-        return finish("error", "output_limit")
+        return "error", "output_limit"
     if execution["exit_code"] != 0:
         unclosed = any("unsolved goals" in str(item["message"]) for item in result["diagnostics"])
-        return finish("incomplete" if unclosed else "error", "unsolved_goals" if unclosed else "lean_error")
+        return "incomplete" if unclosed else "error", "unsolved_goals" if unclosed else "lean_error"
+    if execution.get("case_started") is not True:
+        return "error", "preparation_marker_missing"
     if len(audits) != 1:
-        return finish("error", "audit_missing_or_ambiguous")
+        return "error", "audit_missing_or_ambiguous"
     audit = audits[0]
     array_fields = ("axioms", "dependencies", "unsafe_dependencies", "partial_dependencies",
                     "extra_trust_dependencies", "missing_dependencies")
-    if (not isinstance(audit, dict) or audit.get("schema_version") != "1.0" or audit.get("target") != case["target"]
+    if (not isinstance(audit, dict) or audit.get("schema_version") != "1.0" or audit.get("target") != target
             or audit.get("declaration_kind") != "theorem" or not isinstance(audit.get("elaborated_type"), str)
             or not audit["elaborated_type"].strip() or type(audit.get("audit_complete")) is not bool
             or any(not isinstance(audit.get(key), list) or any(not isinstance(v, str) for v in audit[key]) for key in array_fields)):
-        return finish("error", "invalid_audit")
+        return "error", "invalid_audit"
     result["formal_statement"].update(elaborated=audit["elaborated_type"],
                                       elaborated_sha256=sha256(audit["elaborated_type"].encode("utf-8")))
     result["trust"] = _trust(audit)
     if result["trust"]["sorry_axioms"]:
-        return finish("incomplete", "sorry_dependency")
+        return "incomplete", "sorry_dependency"
     if result["trust"]["extra_dependencies"] or result["trust"]["unsafe_dependencies"] or result["trust"]["partial_dependencies"]:
-        return finish("error", "trust_dependency")
+        return "error", "trust_dependency"
     if result["trust"]["unapproved_axioms"]:
-        return finish("error", "unapproved_axiom")
+        return "error", "unapproved_axiom"
     if not result["trust"]["passed"]:
-        return finish("error", "audit_incomplete")
+        return "error", "audit_incomplete"
     if any(item["severity"] == "error" for item in result["diagnostics"]):
-        return finish("error", "lean_error")
-    return finish("passed")
+        return "error", "lean_error"
+    return "passed", None
 
 
 def main():

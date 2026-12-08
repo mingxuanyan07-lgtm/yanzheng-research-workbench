@@ -1,0 +1,98 @@
+{
+  "local_date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "build": {
+    "id": "4b1550acefd61d19343c",
+    "scheme": "public-runtime-sha256-v1"
+  },
+  "offline_suites": {
+    "web_and_skills": {
+      "discovered": 457,
+      "passed": 453,
+      "skipped": 4,
+      "failures": 0,
+      "skipped_tests": [
+        "test_preopen_above_root_symlink",
+        "test_preopen_ancestor_symlink",
+        "test_preopen_leaf_symlink",
+        "test_preopen_root_symlink"
+      ]
+    },
+    "frontend_and_cloud_js": {
+      "passed": 148,
+      "failures": 0,
+      "skipped": 0
+    },
+    "cloud_boundaries": {
+      "discovered": 36,
+      "passed": 36,
+      "skipped": 0,
+      "failures": 0,
+      "skipped_tests": []
+    },
+    "research_evaluation": {
+      "discovered": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failures": 0,
+      "skipped_tests": []
+    }
+  },
+  "browser": {
+    "ok": true,
+    "checks": [
+      "首页入口、PCA 三个角度、键盘操作、残差与能量",
+      "论文页码深链接、PDF 字节指纹、摘录展开",
+      "随机 SVD 筛选、模型与实验材料、下载校验、刷新与浏览器后退",
+      "读取失败后重试、390px 双案例布局",
+      "公开展示零项目写入、零外部请求",
+      "载入可编辑项目、审阅材料导出、旧版拒收、导入与重开、引用回查"
+    ],
+    "chrome": "158.0.8127.37"
+  },
+  "existing_research_journey": {
+    "status": "passed",
+    "model_network_calls": 0
+  },
+  "model_review": {
+    "codex_file_round_trip": "actual_case_c",
+    "online_responses_api": "success, failure and schema paths tested with fixture; no new paid call"
+  },
+  "run_records": {
+    "codex-case-review.md": "6e52ce4f19f2ae8ebb5225f1ca611be04516551c296523c0eb992e70c07fc2dc",
+    "gate-replay.json": "ac9333d87a0e22499574ae187aa19cee483ff9a4f581c0819a32c65d1b531710",
+    "lean-controls.json": "7fc7eb74dc1aa464496b47937898621f43241f5556f573dde4b5ffe5e8bebd7c",
+    "lean-fresh-cache.json": "b77af00d1f972994ae7c35c32f5e3e8827fc9a5c9202464b8f2ae7ce1e531fe1",
+    "response-a.json": "89b3698a149bf6fe208deadc1ec0a2a53247e0012a6fd927586b818d99d9e11c",
+    "response-b.json": "f3e522fd3d379e2d2614adcedf89d0cf5eab6eda62a2d9a5de9ddf5426d679c2",
+    "results.csv": "182da1da48360d9c4a8a83c878e810e0b1f04330cc80bada010d05f2d46c3b9d",
+    "run.json": "6b432c85b3b705244ec73a30f5eb1829a3c0f1ef58a773b73fdffd848c263c8a"
+  },
+  "case_c_record_sha256": "e0aacceafaacdf7624d022a3ff57ca2084ba79fe5e430a6714367c04fe844573",
+  "paired_experiment_runner_sha256": "d20256cc3d3263a0f2965fab5f1426cdd5ab3db18e13fa35d5743703434ffd4b",
+  "local_bundle": {
+    "runtime_source_files": 116,
+    "source_manifest_sha256": "20d92243da130d975176b07c4e85fc9464d65d8b5b6f73a6e4786aed806842d6",
+    "registered_public_originals": 35,
+    "docker_run": false,
+    "uploaded": false
+  },
+  "local_bundle_routes": {
+    "status": 200,
+    "paths": [
+      "/showcase",
+      "/api/showcase/cases/a",
+      "/api/showcase/cases/b/paper",
+      "/api/showcase/lean",
+      "/api/showcase/gate-replay"
+    ]
+  },
+  "video": {
+    "duration_seconds": 180,
+    "width": 1920,
+    "height": 1080,
+    "audio": "AAC zh-CN narration",
+    "bytes": 11335661,
+    "sha256": "fb9cd00cc7cbf8a4565cf8c6d52b5985b1fc9dc10053c75c0bfbb2a0c19cef86"
+  }
+}

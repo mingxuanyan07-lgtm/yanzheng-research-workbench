@@ -1,0 +1,235 @@
+{
+  "run_at": "2026-11-30T16:40:42+00:00",
+  "total": 9,
+  "strict_passed": 5,
+  "prose_only_passed": 6,
+  "normalized_passed": 8,
+  "scope": "同一批历史提议的离线结构与来源契约回放，零新模型调用。科学判断与新任务准确率另行评估。",
+  "calls": [
+    {
+      "case": "A",
+      "id": "674af9d1a07e4b4f9441bc203996f34a",
+      "input_sha256": "872fd067f1ac5098f55c93118b94ff60a243b964a3ac090b733ba45dc70396a7",
+      "captured_sha256": "2ba40acade7f7f0f0c1397018eddda8d91d9054d94051db537f9890a409b61be",
+      "notes_in_original_request": 0,
+      "historical_status": "failed",
+      "strict": {
+        "accepted": false,
+        "reason": "topics[0].known_work 含模型生成的链接、文献编号或引用标号；请先通过文献工作台核查。"
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": [
+        {
+          "field": "topics[0].known_work",
+          "kind": "known_identifier_canonicalized"
+        },
+        {
+          "field": "topics[0].evidence[0].claim",
+          "kind": "known_identifier_canonicalized"
+        },
+        {
+          "field": "topics[1].evidence[0].claim",
+          "kind": "known_identifier_canonicalized"
+        },
+        {
+          "field": "topics[2].evidence[0].claim",
+          "kind": "known_identifier_canonicalized"
+        }
+      ]
+    },
+    {
+      "case": "A",
+      "id": "d0218adcd4d84171bff0bdb184e22fed",
+      "input_sha256": "aa829fd6ff594b7a67ca3595bc959bf1854ed280a711217f589942c24b978cd4",
+      "captured_sha256": "c4993055dcca7a265b7c8deb619f9dd1be598741c0b175e560f21aa0fe8eee69",
+      "notes_in_original_request": 1,
+      "historical_status": "failed",
+      "strict": {
+        "accepted": false,
+        "reason": "候选只能关联本项目真实提供的来源及允许关系。"
+      },
+      "prose_only": {
+        "accepted": false,
+        "reason": "候选只能关联本项目真实提供的来源及允许关系。"
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": [
+        {
+          "field": "topics[0].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_6ccd9c098b654a3095b05e146533e2ac_S001"
+        },
+        {
+          "field": "topics[1].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_6ccd9c098b654a3095b05e146533e2ac_S001"
+        },
+        {
+          "field": "topics[2].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_6ccd9c098b654a3095b05e146533e2ac_S001"
+        }
+      ]
+    },
+    {
+      "case": "A",
+      "id": "81ce35aca21c4ffdac4c1ce2629d026a",
+      "input_sha256": "d9a0eee77b2a4be0ded0fb67df91baf63b0ea32b1c46f37e6e93ab9993dbcaf0",
+      "captured_sha256": "e90f71898c89b400a4f46897c23c83b05dc90facfafea6f61acc46fd5354bdbf",
+      "notes_in_original_request": 1,
+      "historical_status": "success",
+      "strict": {
+        "accepted": true
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": []
+    },
+    {
+      "case": "A",
+      "id": "a1d991bcde694daaa8c27f390113640d",
+      "input_sha256": "bdccdf0a0988d7fef114fd14f88db105447808cd78809e80fbdf07ab22bf436d",
+      "captured_sha256": "f80360170a172e1bf3b1b63d4d3b982f99e7c454ad4da9f5c1b9b279838c9001",
+      "notes_in_original_request": 1,
+      "historical_status": "failed",
+      "strict": {
+        "accepted": false,
+        "reason": "服务端未返回可解析提议"
+      },
+      "prose_only": {
+        "accepted": false,
+        "reason": "服务端未返回可解析提议"
+      },
+      "with_normalization": {
+        "accepted": false,
+        "reason": "服务端未返回可解析提议"
+      },
+      "normalizations": []
+    },
+    {
+      "case": "A",
+      "id": "b0dd5692a594407cae7c44ab46fcfff1",
+      "input_sha256": "bdccdf0a0988d7fef114fd14f88db105447808cd78809e80fbdf07ab22bf436d",
+      "captured_sha256": "8361f03c9aa2cf6f54963146e7b6d5c3df891ccd1fbf557a1a91c6cfb9006704",
+      "notes_in_original_request": 1,
+      "historical_status": "success",
+      "strict": {
+        "accepted": true
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": []
+    },
+    {
+      "case": "B",
+      "id": "f53b9a813d724ac5a07312f83fbe3a60",
+      "input_sha256": "8f2273e32c77efe8c73b76e602d3e8324c9dc2c1a86e8a558dd263f0cbd5aafd",
+      "captured_sha256": "644a6ac02942f3957ad7eb002b1d44a92e520e2bf6abbbba3e60d8d1d15151e7",
+      "notes_in_original_request": 1,
+      "historical_status": "failed",
+      "strict": {
+        "accepted": false,
+        "reason": "候选只能关联本项目真实提供的来源及允许关系。"
+      },
+      "prose_only": {
+        "accepted": false,
+        "reason": "候选只能关联本项目真实提供的来源及允许关系。"
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": [
+        {
+          "field": "topics[0].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001"
+        },
+        {
+          "field": "topics[1].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001"
+        },
+        {
+          "field": "topics[2].evidence[0].source_id",
+          "kind": "unique_project_source_id",
+          "from": "S001",
+          "to": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001"
+        }
+      ]
+    },
+    {
+      "case": "B",
+      "id": "66cc9b36abdc4ae4aec4180ee986fc84",
+      "input_sha256": "44c963b36e16a7cc89c394d8682fe3e50cd16cc24b94c350768e95cc67ef8aea",
+      "captured_sha256": "4c1c4bfc473b75bd48192b6fbad95e784f71562fd46f1f562dd3c3458f8cb938",
+      "notes_in_original_request": 1,
+      "historical_status": "success",
+      "strict": {
+        "accepted": true
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": []
+    },
+    {
+      "case": "B",
+      "id": "df73ab17716b4965a23de9605966e807",
+      "input_sha256": "bdbd0255ab7b038a67d5c5da74ebddd9979fb21cec875157f1cd970f0398517b",
+      "captured_sha256": "f6a469a583763ebfe2adfdc8c35a54b656f0643f453f9a32585093b5d3762d84",
+      "notes_in_original_request": 1,
+      "historical_status": "success",
+      "strict": {
+        "accepted": true
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": []
+    },
+    {
+      "case": "B",
+      "id": "593845fecb5840058a24d1a1293efeb1",
+      "input_sha256": "bdbd0255ab7b038a67d5c5da74ebddd9979fb21cec875157f1cd970f0398517b",
+      "captured_sha256": "04974e584546995a772beff47faeddd43c897e87652010152d9031dbe6b458ac",
+      "notes_in_original_request": 1,
+      "historical_status": "success",
+      "strict": {
+        "accepted": true
+      },
+      "prose_only": {
+        "accepted": true
+      },
+      "with_normalization": {
+        "accepted": true
+      },
+      "normalizations": []
+    }
+  ]
+}

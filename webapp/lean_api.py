@@ -19,7 +19,8 @@ from storage import ProjectNotFound
 
 ASSOCIATION_STATUS = "context_only_not_semantically_verified"
 DEDUPE_SECONDS = 10
-LEASE_SECONDS = 90
+# Must outlast a cold auditor build, the import, the case and outer cleanup.
+LEASE_SECONDS = 180
 _EXECUTION_LOCK = threading.Lock()
 
 

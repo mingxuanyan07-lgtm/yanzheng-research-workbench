@@ -39,6 +39,7 @@ def runtime_build_identity(base=None):
     """Identify public runtime sources; never read credentials or research data."""
     base = Path(base) if base is not None else Path(__file__).resolve().parent
     paths = list(base.glob("*.py"))
+    paths.extend(p for p in (base / "competition_data").glob("*") if p.is_file())
     static = base / "static"
     paths.extend(path for path in static.rglob("*")
                  if path.is_file() and path.suffix in (".js", ".css", ".html"))
@@ -198,7 +199,7 @@ def generate_directions(project):
     assert_valid(record)
 
 
-def select_topic(project, topic_id, reason=""):
+def select_topic(project, topic_id, reason="", *, curated=False):
     record = project["direction_map"]
     assert_saved_direction_map(record)
     topic = next((topic for topic in record["topics"] if topic["id"] == topic_id), None)
@@ -207,14 +208,20 @@ def select_topic(project, topic_id, reason=""):
     stamp = now()
     record["selected_topic_id"] = topic_id
     record["stage"] = "topic_selected"
-    record["intake"]["known"]["selection_basis"] = f"用户通过网页点击选择：{topic['title']}；记录时间 {stamp}。"
+    actor = "案例预设方向" if curated else "用户通过网页点击选择"
+    record["intake"]["known"]["selection_basis"] = f"{actor}：{topic['title']}；记录时间 {stamp}。"
+    if curated:
+        record["intake"]["known"]["selection_origin"] = "curated_example"
+    else:
+        record["intake"]["known"].pop("selection_origin", None)
     if reason:
         record["intake"]["known"]["selection_reason"] = reason
         record["intake"]["known"]["selection_basis"] += "选择理由：" + reason
     else:
         record["intake"]["known"].pop("selection_reason", None)
     record["next_action"] = "查看并导出研究计划草案；资料核查与实验执行仍需后续完成。"
-    add_event(project, "topic_selected", "用户选择：" + topic["title"] + ("；理由：" + reason if reason else "；未填写额外选择理由。"))
+    add_event(project, "example_topic_selected" if curated else "topic_selected",
+              ("案例预设方向：" if curated else "用户选择：") + topic["title"] + ("；理由：" + reason if reason else "；未填写额外选择理由。"))
     assert_saved_direction_map(record)
 
 
@@ -226,6 +233,7 @@ def reopen_project(project):
     record["stage"] = "directions_ready"
     record["selected_topic_id"] = None
     record["intake"]["known"].pop("selection_basis", None)
+    record["intake"]["known"].pop("selection_origin", None)
     record["intake"]["known"].pop("selection_reason", None)
     record["next_action"] = "重新比较候选并选择方向；此前选择记录保存在历史中。"
     add_event(project, "reopened", "返回候选比较，清除当前选择并保留历史。")
@@ -405,10 +413,12 @@ def render_decision_package(project):
         lines.append("  - 停止条件：" + _markdown_text(condition))
 
     lines.extend(["", "## 模型、文献与实验限制", ""])
-    if provenance.get("generator") == "qwen":
+    if provenance.get("generator") in ("deepseek", "deepseek_skill_workflow"):
+        lines.append("- 模型：课题候选由 DeepSeek 模型生成（" + _markdown_text(provenance.get("model") or "模型标识未记录") + "）；生成不证明候选或科学结论成立。")
+    elif provenance.get("generator") in ("qwen", "qwen_skill_workflow"):
         lines.append("- 模型：课题候选由千问模型生成（" + _markdown_text(provenance.get("model") or "模型标识未记录") + "）；生成不证明候选或科学结论成立。")
     else:
-        lines.append("- 模型：候选记录未表明由千问生成；外部模型接口调用=" + ("是" if provenance.get("external_model_api_called") else "否") + "。")
+        lines.append("- 模型：候选记录未表明由外部规划模型生成；外部模型接口调用=" + ("是" if provenance.get("external_model_api_called") else "否") + "。")
     lines.append("- 文献：" + _markdown_text(literature_status(project)))
     lines.append("- 文献限制：题录、摘要与用户笔记不自动等于全文证据；未绑定阅读笔记的 supports/limits 关联不构成已核验证据。")
     ran_experiments = any(run.get("provenance", {}).get("new_experiments_executed") for run in project.get("experiments", []))
@@ -442,7 +452,9 @@ def render_plan(project):
     if topic is None:
         raise ValueError("请先选择课题，再导出研究计划。")
     provenance = record["provenance"]
-    if provenance.get("generator") == "qwen":
+    if provenance.get("generator") in ("deepseek", "deepseek_skill_workflow"):
+        model_status = "课题候选由 DeepSeek 生成；实际模型：" + _markdown_text(provenance.get("model", "调用记录中待确认")) + "。生成仅提供暂定研究规划。"
+    elif provenance.get("generator") in ("qwen", "qwen_skill_workflow"):
         model_status = "课题候选由千问生成；实际模型：" + _markdown_text(provenance.get("model", "调用记录中待确认")) + "。生成仅提供暂定研究规划。"
     else:
         model_status = "课题地图记录实际调用过外部模型接口。" if provenance["external_model_api_called"] else "课题候选来自本地规则模板，未调用千问。"

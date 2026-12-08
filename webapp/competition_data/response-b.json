@@ -1,0 +1,95 @@
+{
+  "stage": "directions_ready",
+  "questions": [],
+  "topics": [
+    {
+      "id": "t1-recon-protocol",
+      "title": "复现谱范数重构误差与逐分量方差误差的对比协议",
+      "question": "在相同随机 SVD 设置下，谱范数残差满足 (1+ε) 近优时，各主成分方向上的方差捕获误差（u_i^T A A^T u_i vs z_i^T A A^T z_i）是否同步达标？",
+      "known_work": "Musco & Musco (2015) §2.2 明确指出：谱范数低秩近似误差不能单独保证每个主成分的精度；文中构造了谱平台（spectral plateau）反例，并定义了 per-vector error 指标。",
+      "potential_difference": "本候选不验证算法优劣，而建立可复现的双指标验收协议：以谱范数残差为入口条件，强制同步报告前k个分量的方差捕获相对误差、重构向量夹角及谱间隙比值，形成诊断性质量看板。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001",
+          "relation": "supports",
+          "claim": "谱范数低秩近似误差不能单独保证每个主成分捕获的方差。",
+          "note_id": "73228f29f9cd45b0911bc30504d99c19"
+        }
+      ],
+      "first_validation": {
+        "steps": ["用 scikit-learn 的 TruncatedSVD 在 3×3 构造矩阵（含重复奇异值）上运行随机 SVD；固定迭代次数与采样维度；记录 Z^T A 和谱范数残差 ||A − AZZ^T||₂；对 i=1,2,3 分别计算 u_i^T A A^T u_i 与 z_i^T A A^T z_i 的相对误差；同步记录 σ_i(A) 与 σ_i(Z^T A) 的比值。"],
+        "baseline": "标准幂迭代 PCA（非随机）在相同矩阵上的对应分量方差误差",
+        "metrics": ["谱范数残差相对最优值比例", "前3个分量方差捕获相对误差（max_i |1 − (z_i^T A A^T z_i)/(u_i^T A A^T u_i)|）", "最小谱间隙比 σ_k/σ_{k+1}（若存在）"],
+        "success_signal": "当谱范数残差 ≤ (1+0.05)·opt 时，所有分量方差误差 ≤ 0.1 且谱间隙比 ≥ 0.8"
+      },
+      "resources": ["CPU 笔记本", "scikit-learn 1.4+", "NumPy"],
+      "stop_conditions": ["任一测试矩阵上出现谱残差达标但某分量方差误差 > 0.25", "无法在 1 小时内完成全部 5 组构造矩阵的完整指标采集", "发现实现中 Z 不正交导致方差计算失真且无法快速修复"],
+      "risks": ["构造矩阵规模过小掩盖数值不稳定", "TruncatedSVD 默认参数未暴露底层随机迭代控制", "方差计算未归一化导致跨矩阵不可比"],
+      "open_questions": ["谱平台构造是否需严格满足 σ₁=σ₂>σ₃？", "per-vector error 定义中是否要求 Z 列已正交化？", "不同随机种子下分量误差分布是否呈现系统性偏移？"],
+      "readiness": "provisional"
+    },
+    {
+      "id": "t2-gap-conditioning",
+      "title": "检验谱间隙条件对分量方差误差的影响边界",
+      "question": "当真实谱间隙 σ_k/σ_{k+1} < 0.5 时，随机 SVD 的前 k 个分量方差捕获误差是否必然恶化？恶化是否随间隙减小单调加剧？",
+      "known_work": "Musco & Musco (2015) 强调其分析‘不依赖奇异值间隙’，但同时指出谱平台情形下单向量精度下降；原文未量化间隙阈值与分量误差的映射关系。",
+      "potential_difference": "本候选聚焦间隙敏感性：不假设通用失效，而通过可控降阶构造（如 4×4 矩阵调节 σ₂/σ₃）绘制间隙-误差响应曲线，识别经验临界点，为后续选择是否启用 gap-aware 修正提供依据。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001",
+          "relation": "background",
+          "claim": "该文分析不依赖奇异值间隙，但在谱平台情形下观察到单向量精度下降。",
+          "note_id": null
+        }
+      ],
+      "first_validation": {
+        "steps": ["生成 4×4 对称正定矩阵族，固定 σ₁=10, σ₂=1，线性调节 σ₃∈[0.1, 0.9]，σ₄=0.01；对每组运行 10 次随机 SVD；记录每次的 σ₂/σ₃ 与第2分量方差误差；拟合误差~gap 的局部多项式模型。"],
+        "baseline": "相同矩阵族下标准 QR-based SVD 的第2分量方差误差",
+        "metrics": ["σ₂/σ₃ 实际值", "第2分量方差相对误差均值与标准差", "误差超过 0.15 的频次占比"],
+        "success_signal": "当 σ₂/σ₃ < 0.3 时，误差均值跃升至 >0.2 且标准差扩大 2 倍以上"
+      },
+      "resources": ["CPU 笔记本", "NumPy + SciPy", "Matplotlib（绘图）"],
+      "stop_conditions": ["无法在 2 小时内完成全部 10 个间隙水平 × 10 次随机的误差采集", "发现所有间隙水平下方差误差均 <0.05，表明构造未触发敏感区", "拟合模型 R² < 0.4 且无单调趋势"],
+      "risks": ["4×4 矩阵可能无法体现高维间隙耦合效应", "随机 SVD 实现未暴露子空间旋转自由度，影响第2分量定位", "方差误差计算受浮点舍入主导，掩盖间隙效应"],
+      "open_questions": ["是否存在间隙无关的误差上界？", "第1分量是否比第2分量更鲁棒？", "是否需同步监控 Z 的列间正交性衰减？"],
+      "readiness": "provisional"
+    },
+    {
+      "id": "t3-pca-diagnostic",
+      "title": "构建轻量 PCA 质量诊断工具包（CLI）",
+      "question": "能否将谱范数残差、分量方差误差、谱间隙比、Z 正交性四项指标封装为可复用的 CLI 工具，在任意输入矩阵上一键输出质量诊断报告？",
+      "known_work": "Musco & Musco (2015) 提出 per-vector error 概念但未提供实现；当前生态缺乏面向 PCA 应用者而非算法研究者的轻量诊断接口。",
+      "potential_difference": "本候选产出非理论贡献，而是工程化诊断协议：输出结构化 JSON 报告，含四项核心指标、达标状态标记及简明解释（如‘谱间隙不足：σ₂/σ₃=0.23<0.5，建议检查第2主成分稳定性’），适配笔记本资源与一周开发周期。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_3ba9402ea7b244e3a6f0d5fd25e045c0_S001",
+          "relation": "unverified_lead",
+          "claim": "原文提出 per-vector error 概念并指出其对数据应用的重要性，但未提供开源实现或标准化接口。",
+          "note_id": null
+        }
+      ],
+      "first_validation": {
+        "steps": ["用 argparse 实现命令行入口；支持 --matrix-path 和 --k 参数；内部调用 NumPy SVD 与随机 SVD；计算四项指标并写入 JSON；添加 --verbose 输出各分量误差明细；测试 3×3 构造矩阵与 sklearn.datasets.make_spd_matrix(5)。"],
+        "baseline": "手动逐项计算同一矩阵的四项指标所耗时间与出错率",
+        "metrics": ["执行总耗时（秒）", "JSON 输出字段完整性（4/4）", "错误输入（如 k>rank）是否触发清晰提示"],
+        "success_signal": "在任意 5×5 SPD 矩阵上，CLI 在 3 秒内输出含全部 4 项指标的合法 JSON，且字段值非 NaN"
+      },
+      "resources": ["CPU 笔记本", "Python 3.9+", "NumPy"],
+      "stop_conditions": ["无法在 1 天内完成基础 CLI 可运行版本", "JSON 输出缺失任一核心指标字段", "对秩亏矩阵触发未捕获异常导致崩溃"],
+      "risks": ["随机 SVD 实现未控制随机种子导致结果不可复现", "未处理内存溢出时的大矩阵报错路径", "诊断解释文本过于技术化，未适配应用工程师理解水平"],
+      "open_questions": ["是否应加入特征值衰减可视化？", "CLI 是否需支持 CSV 输入？", "诊断阈值（如 0.5）是否应设为可配置参数？"],
+      "readiness": "provisional"
+    }
+  ],
+  "recommendation": {
+    "topic_id": "t1-recon-protocol",
+    "reason": "该候选直击用户初始判断的核心缺口——仅凭谱范数残差验收 PCA 质量的充分性问题；复现协议完全基于已确认阅读笔记中的关键断言（§2.2），可在 1 小时内完成首轮验证，且结果能明确支撑或推翻原目标，决策成本最低。",
+    "would_change_if": ["发现 Musco & Musco (2015) 正文中实际给出了分量误差的显式上界公式", "用户明确表示无需复现，仅需文献综述结论", "在构造矩阵上谱残差与分量误差始终同步达标，表明原判断在有限范围内成立"]
+  },
+  "assumptions": [],
+  "search_queries": ["randomized SVD per-vector error bound", "PCA component-wise variance recovery guarantee", "spectral gap effect on randomized PCA stability"],
+  "revision_note": "根据 reading_notes 中已确认的 §2.2 摘录（note_id: 73228f29f9cd45b0911bc30504d99c19），淘汰原‘仅凭谱范数残差验收 PCA’目标，三个候选均围绕指标收窄、条件检验与工具落地展开；所有 evidence.source_id 严格使用 sources[].id 格式（lit_..._S001），note_id 仅用于已 user_confirmed_reading=true 的笔记；未引入任何 DOI、arXiv 编号或外部引用。"
+}

@@ -52,12 +52,23 @@ class Store:
         finally:
             connection.close()
 
-    def create(self, project):
+    def create(self, project, *, originals=None):
+        """Save the project and any supplied document bytes in one transaction."""
+        documents = {doc["id"]: doc for doc in project.get("paper_documents", [])}
         with self._session() as connection:
             connection.execute(
                 "INSERT INTO projects (id, body) VALUES (?, ?)",
                 (project["id"], json.dumps(project, ensure_ascii=False)),
             )
+            for document_id, raw in (originals or {}).items():
+                doc = documents.get(document_id)
+                if (not doc or not isinstance(raw, bytes) or len(raw) != doc["byte_count"]
+                        or hashlib.sha256(raw).hexdigest() != doc["file_sha256"]):
+                    raise ValueError("原件与项目文档记录不一致，未创建项目。")
+                connection.execute(
+                    "INSERT INTO paper_document_originals (project_id, document_id, run_id, source_id, file_sha256, body) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (project["id"], document_id, doc["run_id"], doc["source_id"], doc["file_sha256"], raw))
         return project
 
     def get(self, project_id):
@@ -364,7 +375,7 @@ def _paper_documents(project, source_pairs):
         if association in associations:
             _fail("正文文档包含重复的来源与文件关联。")
         associations.add(association)
-        if document.get("origin") != "user_imported_local_file":
+        if document.get("origin") not in ("user_imported_local_file", "curated_public_pdf"):
             _fail("正文文档来源标记无效。")
         if "original_available" in document and type(document["original_available"]) is not bool:
             _fail("正文原件可用性字段无效。")
@@ -468,6 +479,24 @@ def _validate_backup_project(project):
             _text(entry.get("provider"), "检索服务", 100)
     _paper_documents(project, source_pairs)
     _map_document_anchors(project, record)
+    if "proposal_ai_reviews" in project:
+        import review_bridge
+        for item in _objects(project["proposal_ai_reviews"], "AI 审阅", identified=True):
+            _timestamp(item.get("at"), "AI 审阅时间")
+            result = review_bridge.Result.model_validate(item.get("result")).model_dump()
+            origin, facts = item.get("origin"), item.get("provider_facts")
+            if (origin not in ("imported_file", "openai_responses") or not isinstance(facts, dict)
+                    or item["id"] != review_bridge.digest([result, origin, facts])):
+                _fail("AI 审阅记录指纹与来源不匹配。")
+            if origin == "openai_responses":
+                _text(facts.get("model"), "审阅服务模型", 200)
+                _text(facts.get("response_id"), "审阅请求编号", 300)
+            cited = _objects(item.get("cited_notes"), "审阅引用快照", identified=True)
+            if [n["id"] for n in cited] != result["note_ids"]:
+                _fail("AI 审阅引用与保存的笔记快照不匹配。")
+            for n in cited:
+                for k in ("source", "locator", "excerpt"):
+                    _text(n.get(k), "AI 审阅笔记快照", 6000)
     for note in _objects(project.get("reading_notes", []), "阅读笔记", identified=True):
         if (note.get("run_id"), note.get("source_id")) not in source_pairs:
             _fail("阅读笔记未关联到本研究的文献来源。")
@@ -657,7 +686,7 @@ def restored_projects(document):
         # envelope. Carry the import boundary with each existing record while
         # leaving original result/status fields and identifier links intact.
         provenance = project["backup_restore"]
-        for field in ("literature_searches", "model_calls", "experiments", "lean_runs", "paper_documents"):
+        for field in ("literature_searches", "model_calls", "experiments", "lean_runs", "paper_documents", "proposal_ai_reviews"):
             for item in project.get(field, []):
                 item["backup_restore"] = copy.deepcopy(provenance)
                 if field == "paper_documents":

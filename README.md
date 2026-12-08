@@ -2,11 +2,15 @@
 
 **从一个研究想法，到有出处、可审阅、能验证的首轮研究计划。**
 
-An evidence-linked AI research workbench built with FastAPI, SQLite, vanilla JavaScript and Qwen.
+A research workbench for tracing a model proposal back to the paper, experiment and decision that support it.
+
+**决赛演示**　Windows 安装运行环境后，双击 [启动决赛演示](启动决赛演示.cmd)。进入公开案例可以操作 PCA 反例、复查随机 SVD 的 90 组配对实验，也可以下载模型原答和原论文。[三分钟验收与实测记录](docs/COMPETITION-ACCEPTANCE-20261201.md) · [决赛答辩课件与路演海报](finals/)
+
+2026-11-20 评审改进：新增可查看的模型验证链及接受前重校验；Lean将导入准备与案例执行分阶段限时；真实科研任务分开评估证据与判断。[改进与验证记录](docs/EXPERT-REVIEW-RESPONSE.md) · [验证链技术方案](docs/MODEL-VALIDATION-PIPELINE.md) · [真实任务双维评估](docs/RESEARCH-CASE-EVALUATION.md)。
 
 [![Offline checks](https://github.com/mingxuanyan07-lgtm/yanzheng-research-workbench/actions/workflows/checks.yml/badge.svg)](https://github.com/mingxuanyan07-lgtm/yanzheng-research-workbench/actions/workflows/checks.yml)
 
-[三分钟演示](output/public-cases/20261023/研证-两份真实公开案例-三分钟.mp4) · [真实案例与证据](output/public-cases/20261023/README.md) · [魔搭体验入口](https://modelscope.cn/studios/zxyymx071117/yanzheng-research-demo?mode=full) · [本地运行](#本地运行) · [项目与简历说明](docs/PORTFOLIO.md)
+[决赛三分钟实录](docs/assets/研证-决赛演示.mp4) · [真实案例与证据](output/public-cases/20261023/README.md) · [魔搭体验入口](https://modelscope.cn/studios/zxyymx071117/yanzheng-research-demo?mode=full) · [本地运行](#本地运行) · [项目与简历说明](docs/PORTFOLIO.md)
 
 <img src="docs/assets/workbench-home.png" width="1000" alt="研证工作台：首页研究简报与五步研究流程">
 
@@ -16,7 +20,7 @@ An evidence-linked AI research workbench built with FastAPI, SQLite, vanilla Jav
 
 科研起步时，想法、文献、模型建议和验证记录通常分散在不同工具中，难以回答“这个判断依据哪段原文”“为什么接受这个方向”“证据改变后是否需要重新审阅”。
 
-研证将这些动作放进同一个工作流：**澄清问题 → 阅读证据 → 比较方向 → 人工选择 → 形成计划 → 验证与修订**。重点是让判断可回溯，并把模型建议留在研究者可审阅的边界内。
+研证将这些动作放进同一个工作流：**澄清问题 → 阅读证据 → 比较方向 → 选择与审阅 → 形成计划 → 验证与修订**。重点是让判断可回溯，并把模型建议留在研究者可审阅的边界内。
 
 ## 核心功能与工程设计
 
@@ -27,7 +31,7 @@ An evidence-linked AI research workbench built with FastAPI, SQLite, vanilla Jav
 | 原文与引用联动 | 导入有文字层的 PDF、TXT、MD，按页提取与搜索；摘录保存 Unicode 字符范围及文件/页 SHA256；点击引用回到原文高亮 |
 | 证据快照与过期保护 | 模型只能引用实际提供的笔记；问题、来源或笔记变化后，旧提议不能直接接受；历史版本和拒绝理由保留 |
 | 数据持久化与恢复 | SQLite 事务保存项目与原件；网络调用和计算在写事务外执行；备份经完整性校验后原子恢复，同 ID 项目不覆盖 |
-| 可复核的验证记录 | 固定 NumPy 随机 SVD 实验记录参数、种子、矩阵指纹与结果；可选 Lean 后端只接受登记的固定案例 |
+| 可复核的验证记录 | 固定 NumPy 随机 SVD 实验记录参数、种子、矩阵指纹与结果；可选 Lean 核验登记短引理和四类有界参数模板 |
 
 <details>
 <summary>查看原文摘录、定位与阅读笔记界面</summary>
@@ -62,13 +66,15 @@ flowchart TD
 | A：形成可执行计划 | 基于 Halko 等公开论文，形成一周 CPU 随机 SVD 误差—代价复现协议，明确数据、基线、指标与停止标准。[执行计划](output/public-cases/20261023/A/EXECUTION-PLAN.md) |
 | B：停止原推断并收窄 | 基于 Musco 与 Musco 的指标讨论，停止“仅凭谱范数残差验收 PCA”的目标，收窄为补充分量方差与适用条件；不强行接受有误的替代模型草案。[收窄决定](output/public-cases/20261023/B/NARROWING-DECISION.md) |
 
-案例保留固定版本论文、精确原文位置、**9 次真实 Qwen 请求与响应**、作者确认和助手代录记录。A 的脚本已运行 **6 组冒烟检查**；正式 **90 组实验尚未执行**。这些案例展示工作流，不用于宣称新算法、普遍提效比例或已完成的正式科研实验。
+案例保留固定版本论文、精确原文位置、**9 次真实 Qwen 请求与响应**、作者确认和助手代录记录。10 月存档记录了 6 组冒烟检查。12 月在本机完成 **90 组双精度合成矩阵配对实验**，两种 QR 策略各重复 3 次，共 540 次运行。两种策略的谱残差比最大绝对差约为 2.44 × 10⁻¹⁵。[实验明细](webapp/competition_data/results.csv) · [运行清单](webapp/competition_data/run.json)
 
-- [180 秒 / 1080p 字幕演示，无配音](output/public-cases/20261023/研证-两份真实公开案例-三分钟.mp4)
+- [10 月初赛存档，180 秒字幕演示](output/public-cases/20261023/研证-两份真实公开案例-三分钟.mp4)
 - [完整案例与证据包](output/public-cases/20261023/研证-真实案例与演示.zip)
 - [可直接运行的实验脚本](scripts/public_case_experiment.py)
 
 ## 本地运行
+
+决赛演示使用独立的本机演示库，打开后直接进入公开案例。
 
 需要 **Python 3.12+**。以下为 PowerShell 命令，使用独立演示库；默认不调用付费模型。
 
@@ -99,7 +105,7 @@ Node 仅用于前端测试。CI 在 Windows 上执行离线检查，不发送真
 
 - 当前是本地单人工作台；公网多用户生产服务所需的账户、项目权限和运营保障尚未完成。
 - 原文阅读器展示提取文字；扫描 PDF、OCR 与公式排版还原未实现。关键公式应对照原 PDF。
-- 模型建议及自然语言论证仍需人工核对。固定 Lean 案例通过，不代表自然语言问题已被证明；其间歇超时问题尚未解决。
+- 模型判断可以交给 Codex 分项审阅。Lean 核验范围以记录中精确的形式命题为准。12 月实测覆盖 21 项正反对照，以及新建审计缓存后的首次运行。操作系统重启后的冷启动与并发负载下的超时率尚待测量。
 - 暂未进行独立用户效果研究，不提供未经测量的效率提升或准确率承诺。
 
 ## 代码导航与文档

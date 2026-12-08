@@ -20,6 +20,10 @@ import lean_worker
 
 
 _RUN_LOCK = threading.Lock()
+_ENV_CACHE = None
+_ENV_CACHE_KEY = None
+_ENV_CACHE_AT = 0.0
+_ENV_CACHE_SECONDS = 60.0
 _worker_environment = lean_worker.clean_environment
 STATUSES = {"passed", "error", "incomplete", "timeout", "unavailable"}
 LIMITATIONS = [
@@ -29,12 +33,59 @@ LIMITATIONS = [
     "The pinned Lean kernel, bundled imported modules, local toolchain, Python adapter and audit code remain trusted; no independent leanchecker was run.",
     "Resource limits and credential removal are not a general security sandbox and do not isolate filesystem or network access.",
     "This adapter does not change theory cards, discharge obligations, select topics, or write the application database.",
+    "Cache construction (45s), import preparation (60s) and case verification have separate deadlines.",
 ]
 
 
 def list_cases():
     return [{key: copy.deepcopy(case[key]) for key in ("case_id", "label", "target", "statement", "fixture_kind")}
             for case in lean_worker.load_cases().values()]
+
+
+def warmup():
+    """Precompile and verify Audit.olean + warm OS file cache without mutating project state."""
+    started = time.perf_counter()
+    if not _RUN_LOCK.acquire(blocking=False):
+        return {"available": False, "status": "busy", "error_code": "verification_busy",
+                "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
+    try:
+        cases = lean_worker.load_cases()
+        first_case = next(iter(cases.values()))
+        files = lean_worker.reviewed_sources(first_case)
+        probe = lean_worker.probe_environment()
+        if not probe.get("available"):
+            return {"available": False, "status": "unavailable",
+                    "error_code": probe.get("error_code", "toolchain_missing"),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
+        binary = lean_worker._lean_candidate()
+        cache_info = lean_worker._ensure_audit_cache(binary, files)
+        if not cache_info.get("available"):
+            return {"available": False, "status": "unavailable",
+                    "error_code": "preparation_timeout" if cache_info.get("timed_out") else "auditor_cache_unavailable",
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
+        # A file cache hit alone does not exercise module imports on a cold OS.
+        unit = f'import Audit\n#eval IO.FS.writeFile "{lean_worker.READY_FILENAME}" "{lean_worker.READY_CONTENT}"\n'
+        imported = lean_worker._compile(unit, binary, 5.0, audit_cache_dir=cache_info["cache_dir"])
+        if (imported["timed_out"] or imported["exit_code"] != 0 or imported["start_error"]
+                or imported["output_limited"] or not imported["limiter_applied"] or not imported.get("case_started")):
+            return {"available": False, "status": "unavailable",
+                    "error_code": "preparation_timeout" if imported["timed_out"] else "audit_import_failed",
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
+        return {
+            "available": True,
+            "status": "warm",
+            "toolchain": lean_worker.TOOLCHAIN,
+            "lean_commit": lean_worker.LEAN_COMMIT,
+            "cache_hit": bool(cache_info.get("cache_hit")),
+            "auditor_build_duration_ms": round(float(cache_info.get("build_duration_ms", 0.0)), 3),
+            "import_duration_ms": imported["preparation_duration_ms"],
+            "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"available": False, "status": "unavailable", "error_code": "reviewed_project_unavailable",
+                "duration_ms": round((time.perf_counter() - started) * 1000, 3)}
+    finally:
+        _RUN_LOCK.release()
 
 
 def validate_request(value):
@@ -47,10 +98,31 @@ def validate_request(value):
 
 
 def environment():
+    global _ENV_CACHE, _ENV_CACHE_KEY, _ENV_CACHE_AT
     try:
         for case in lean_worker.load_cases().values():
             lean_worker.reviewed_sources(case)
-        return lean_worker.probe_environment()
+        binary = lean_worker._lean_candidate()
+        stat = binary.stat() if binary else None
+        key = (str(binary), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) if stat else None
+        age = time.monotonic() - _ENV_CACHE_AT
+        if _ENV_CACHE is not None and key == _ENV_CACHE_KEY and 0 <= age < _ENV_CACHE_SECONDS:
+            return dict(copy.deepcopy(_ENV_CACHE), probe_state="cached", probe_age_seconds=round(age, 3))
+        # Status polling must never launch another toolchain process alongside
+        # an active verification. This is per-server-process serialization.
+        if not _RUN_LOCK.acquire(blocking=False):
+            return {"available": False, "toolchain": lean_worker.TOOLCHAIN,
+                    "error_code": "verification_busy", "probe_state": "deferred",
+                    "automatic_downloads": False, "mathlib_used": False}
+        try:
+            record = lean_worker.probe_environment()
+            if record.get("available"):
+                _ENV_CACHE, _ENV_CACHE_KEY, _ENV_CACHE_AT = copy.deepcopy(record), key, time.monotonic()
+            else:
+                _ENV_CACHE = _ENV_CACHE_KEY = None
+            return dict(record, probe_state="fresh")
+        finally:
+            _RUN_LOCK.release()
     except (OSError, ValueError, KeyError, TypeError):
         return {"available": False, "toolchain": lean_worker.TOOLCHAIN, "error_code": "reviewed_project_unavailable",
                 "automatic_downloads": False, "mathlib_used": False}
@@ -65,7 +137,8 @@ def _invoke_worker(request, timeout_seconds):
     response = lean_worker.bounded_process(
         [sys.executable, "-I", "-B", str(worker)],
         input_bytes=json.dumps(dict(request, timeout_seconds=timeout_seconds), separators=(",", ":")).encode("utf-8"),
-        cwd=worker.parent, env=env, timeout_seconds=timeout_seconds + 10,
+        cwd=worker.parent, env=env,
+        timeout_seconds=timeout_seconds + lean_worker.AUDITOR_BUILD_SECONDS + lean_worker.PREPARATION_SECONDS + lean_worker.WORKER_OVERHEAD_SECONDS,
         max_bytes=1_048_576)
     if response["timed_out"]:
         raise _TransportError("timeout", "worker_timeout", response)
@@ -108,6 +181,7 @@ def _validate_worker_result(payload, case):
         raise ValueError("Invalid diagnostics or duration")
     if payload["status"] == "passed":
         if (type(execution.get("exit_code")) is not int or execution.get("exit_code") != 0 or execution.get("compiler_started") is not True
+                or execution.get("case_started") is not True
                 or execution.get("timed_out") is not False or execution.get("output_limited") is not False
                 or execution.get("limiter_applied") is not True or trust.get("audit_completed") is not True
                 or trust.get("passed") is not True or trust.get("policy_id") != lean_worker.POLICY_ID
@@ -121,9 +195,7 @@ def _validate_worker_result(payload, case):
                 or source.get("reviewed_sources_match") is not True
                 or source.get("files") != lean_worker.reviewed_sources(case)):
             raise ValueError("Missing exact statement or source provenance")
-        expected_source = ((lean_worker.PROJECT / "Audit.lean").read_text(encoding="utf-8").rstrip() + "\n\n"
-                           + (lean_worker.PROJECT / case["file"]).read_text(encoding="utf-8").rstrip()
-                           + "\n\n#yanzheng_audit " + case["target"] + "\n")
+        expected_source = lean_worker.compilation_source(case, lean_worker.reviewed_sources(case))
         if source.get("sha256") != hashlib.sha256(expected_source.encode("utf-8")).hexdigest():
             raise ValueError("Compiled source provenance mismatch")
         env = payload["environment"]

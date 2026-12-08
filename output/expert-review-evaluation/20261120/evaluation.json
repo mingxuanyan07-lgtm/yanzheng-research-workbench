@@ -1,0 +1,768 @@
+{
+  "schema": "research-case-two-axis-evaluation-v1",
+  "evaluated_at": "2026-11-19T16:24:28+00:00",
+  "rubric_version": "2026-11-20-task-specific-v1",
+  "evaluator_sha256": "35bb7ee45d1fd32fbd4054ca01f9c96d64ca5e6bcd86f3ab2f93f88c72121cc4",
+  "runtime": {
+    "python": "3.12.14",
+    "pypdf": "6.21.2"
+  },
+  "mode": "offline_replay_of_historical_real_artifacts_plus_current_assistant_revision",
+  "new_model_calls": 0,
+  "new_formal_experiments": 0,
+  "independent_expert_certification": false,
+  "rubric_origin": "Current code-review assistant, explicitly task-specific analytical checks and primary-page reading; not an external expert study",
+  "primary_sources": [
+    {
+      "case": "A",
+      "url": "https://arxiv.org/abs/0909.4061v2",
+      "version": "0909.4061v2",
+      "pdf_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be",
+      "actual_read_pages": [
+        26,
+        27
+      ],
+      "scope": "Relevant pages only; no full-paper correctness or novelty review"
+    },
+    {
+      "case": "B",
+      "url": "https://arxiv.org/abs/1504.05477v4",
+      "version": "1504.05477v4",
+      "pdf_sha256": "3a18b5d13eaf2286f4a6d8e4862ba62dc90c686459703869c2e9bab25aa27792",
+      "actual_read_pages": [
+        3,
+        4
+      ],
+      "scope": "Relevant pages only; no full-paper correctness or novelty review"
+    }
+  ],
+  "evidence_reliability": [
+    {
+      "case": "A",
+      "task": "正交化随机SVD实现与可执行误差—代价复现协议",
+      "technical_checks": [
+        {
+          "id": "fixed_pdf_bytes",
+          "status": "pass",
+          "reason": "固定版本PDF字节与保存文档一致；不是出版社真实性认证"
+        },
+        {
+          "id": "version_and_recorded_acquisition",
+          "status": "pass",
+          "reason": "核对历史官方URL、版本及取得指纹；离线评估不重新访问该URL"
+        },
+        {
+          "id": "stored_text_integrity",
+          "status": "pass",
+          "reason": "全部保存页与整篇提取文字哈希"
+        },
+        {
+          "id": "pdf_to_reviewed_saved_pages",
+          "status": "pass",
+          "reason": "本轮从固定PDF重新提取相关页，与历史保存页逐字对照",
+          "basis": [
+            26,
+            27
+          ]
+        },
+        {
+          "id": "located_note_and_source_ownership",
+          "status": "pass",
+          "reason": "同轮次、同来源、原句与Unicode偏移；同名S001不能跨来源借用"
+        },
+        {
+          "id": "note_bibliographic_version",
+          "status": "pass",
+          "reason": "笔记内版本也须与相应论文一致，不能让同一题录的另一版背书"
+        },
+        {
+          "id": "historical_evidence_snapshot_chain",
+          "status": "pass",
+          "reason": "独立重算确认笔记及快照，不把关联存在当作论断被支持",
+          "basis": {
+            "snapshots": 2
+          }
+        },
+        {
+          "id": "recorded_human_scope",
+          "status": "pass",
+          "reason": "作者只确认展示摘录；助手代录，不是独立专家审稿"
+        }
+      ],
+      "technical_status": "pass",
+      "historical_reading": {
+        "note_count": 1,
+        "quote_characters": [
+          52
+        ],
+        "pages": [
+          26
+        ],
+        "coverage": "insufficient_for_stabilization_and_algorithm_steps",
+        "coverage_checks": {
+          "stabilization_rationale": false,
+          "algorithm_qr_steps": false
+        },
+        "scope": "用户声明的相关正文阅读；不是通读或独立认证"
+      },
+      "source_identity": "0909.4061v2",
+      "independent_papers_within_task": 1
+    },
+    {
+      "case": "B",
+      "task": "否定单一谱残差足以验收PCA的一般推断，收窄指标协议",
+      "technical_checks": [
+        {
+          "id": "fixed_pdf_bytes",
+          "status": "pass",
+          "reason": "固定版本PDF字节与保存文档一致；不是出版社真实性认证"
+        },
+        {
+          "id": "version_and_recorded_acquisition",
+          "status": "pass",
+          "reason": "核对历史官方URL、版本及取得指纹；离线评估不重新访问该URL"
+        },
+        {
+          "id": "stored_text_integrity",
+          "status": "pass",
+          "reason": "全部保存页与整篇提取文字哈希"
+        },
+        {
+          "id": "pdf_to_reviewed_saved_pages",
+          "status": "pass",
+          "reason": "本轮从固定PDF重新提取相关页，与历史保存页逐字对照",
+          "basis": [
+            3,
+            4
+          ]
+        },
+        {
+          "id": "located_note_and_source_ownership",
+          "status": "pass",
+          "reason": "同轮次、同来源、原句与Unicode偏移；同名S001不能跨来源借用"
+        },
+        {
+          "id": "note_bibliographic_version",
+          "status": "pass",
+          "reason": "笔记内版本也须与相应论文一致，不能让同一题录的另一版背书"
+        },
+        {
+          "id": "historical_evidence_snapshot_chain",
+          "status": "pass",
+          "reason": "独立重算确认笔记及快照，不把关联存在当作论断被支持",
+          "basis": {
+            "snapshots": 6
+          }
+        },
+        {
+          "id": "recorded_human_scope",
+          "status": "pass",
+          "reason": "作者只确认展示摘录；助手代录，不是独立专家审稿"
+        }
+      ],
+      "technical_status": "pass",
+      "historical_reading": {
+        "note_count": 1,
+        "quote_characters": [
+          89
+        ],
+        "pages": [
+          3
+        ],
+        "coverage": "metric_limitation_requires_page_context_equation_and_guarantees_not_in_saved_quote",
+        "coverage_checks": {
+          "metric_limitation_fragment_in_page_context": true,
+          "equation_3_in_historical_quote": false
+        },
+        "scope": "用户声明的相关正文阅读；不是通读或独立认证"
+      },
+      "source_identity": "1504.05477v4",
+      "independent_papers_within_task": 1
+    }
+  ],
+  "historical_model_audit": {
+    "checks": [
+      {
+        "id": "674af9d1a07e4b4f9441bc203996f34a",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "d0218adcd4d84171bff0bdb184e22fed",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "81ce35aca21c4ffdac4c1ce2629d026a",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "a1d991bcde694daaa8c27f390113640d",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "b0dd5692a594407cae7c44ab46fcfff1",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "f53b9a813d724ac5a07312f83fbe3a60",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "66cc9b36abdc4ae4aec4180ee986fc84",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "df73ab17716b4965a23de9605966e807",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      },
+      {
+        "id": "593845fecb5840058a24d1a1293efeb1",
+        "status": "pass",
+        "reason": "请求消息、模型返回文本和Request ID/用量关联；非完整HTTP报文"
+      }
+    ],
+    "status": "pass",
+    "historical_calls": 9,
+    "new_model_calls": 0,
+    "provider_record_statuses": {
+      "success": 8,
+      "failed": 1
+    },
+    "application_statuses": {
+      "failed": 4,
+      "success": 5
+    },
+    "total_tokens": 108106
+  },
+  "frozen_input_integrity": {
+    "status": "pass",
+    "checks": [
+      {
+        "id": "historical_manifest_pin",
+        "status": "pass",
+        "reason": "固定2026-10-23清单字节；本地基准版本固定，不构成外部认证"
+      },
+      {
+        "id": "A/EXECUTION-PLAN.md",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "A/project.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "B/NARROWING-DECISION.md",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "B/project.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "human-confirmation.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "HUMAN-REVIEW.md",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/593845fecb5840058a24d1a1293efeb1.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/66cc9b36abdc4ae4aec4180ee986fc84.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/674af9d1a07e4b4f9441bc203996f34a.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/81ce35aca21c4ffdac4c1ce2629d026a.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/a1d991bcde694daaa8c27f390113640d.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/b0dd5692a594407cae7c44ab46fcfff1.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/d0218adcd4d84171bff0bdb184e22fed.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/df73ab17716b4965a23de9605966e807.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-audit/f53b9a813d724ac5a07312f83fbe3a60.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "model-calls.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "sources/0909.4061v2.pdf",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "sources/0909.4061v2.pdf.retrieval.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "sources/1504.05477v4.pdf",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      },
+      {
+        "id": "sources/1504.05477v4.pdf.retrieval.json",
+        "status": "pass",
+        "reason": "输入与历史基准清单一致；重算一组伪造内部哈希不能绕过此固定基准"
+      }
+    ]
+  },
+  "judgment_reasonableness": [
+    {
+      "case": "A",
+      "artifact": "b66703912bb444458ea287043dcc1df3",
+      "artifact_kind": "historical_model_proposal",
+      "application_review_status": "rejected",
+      "model_call_id": "81ce35aca21c4ffdac4c1ce2629d026a",
+      "structure_validation": "historically_passed",
+      "status": "requires_revision",
+      "findings": [
+        {
+          "id": "A_nonzero_rank_k_residual",
+          "status": "requires_revision",
+          "field": "topics[0].success_signal",
+          "observed_text": "所有指标在 1e−12（正交性）、1e−10（残差）、1e−10（重构误差）内，且耗时稳定可复现（5次种子0–4变异≤5%）",
+          "reason": "近似残差通常非零；diag(3,2,1)的最优rank1谱残差=2，不能用接近零作为普遍验收。"
+        },
+        {
+          "id": "A_nonzero_rank_k_residual",
+          "status": "requires_revision",
+          "field": "topics[0].stop_conditions",
+          "observed_text": "若 Q 正交性 >1e−10 或残差 >1e−8，中止并检查正交化实现；不强行推进至大矩阵",
+          "reason": "近似残差通常非零；diag(3,2,1)的最优rank1谱残差=2，不能用接近零作为普遍验收。"
+        },
+        {
+          "id": "A_unequal_access_budget",
+          "status": "requires_revision",
+          "field": "topics[1].first_validation.steps",
+          "observed_text": "严格按相同矩阵访问次数（即 A/Q 乘法次数）报告耗时，分离 QR 与压缩 SVD 开销",
+          "reason": "初始AΩ、q轮Aᵀ/A及压缩共2q+2次块乘；q=0/1/2为2/4/6。"
+        },
+        {
+          "id": "A_unread_prior_work_claim",
+          "status": "requires_revision",
+          "field": "topics[1].known_work",
+          "observed_text": "Halko et al. (2009) 指出幂迭代（q≥1）可提升子空间质量，但未量化普通 CPU 上的边际收益与稳定性成本。",
+          "reason": "相关两页和短摘录不能支持全文或领域不存在某工作/收益量化的判断；标未评估。"
+        },
+        {
+          "id": "A_unread_prior_work_claim",
+          "status": "requires_revision",
+          "field": "topics[2].known_work",
+          "observed_text": "Halko et al. (2009) 未提供在线预算决策机制；现有文献多假设 q 固定或由先验谱知识设定。",
+          "reason": "相关两页和短摘录不能支持全文或领域不存在某工作/收益量化的判断；标未评估。"
+        }
+      ],
+      "not_flagged_does_not_mean_correct": true
+    },
+    {
+      "case": "A",
+      "artifact": "3f20437ee4db42afbc4a04790a895186",
+      "artifact_kind": "historical_model_proposal",
+      "application_review_status": "accepted",
+      "model_call_id": "b0dd5692a594407cae7c44ab46fcfff1",
+      "structure_validation": "historically_passed",
+      "status": "requires_revision",
+      "findings": [
+        {
+          "id": "A_grid_count",
+          "status": "requires_revision",
+          "field": "topics[1].resources",
+          "observed_text": "同 q0_baseline；需额外存储 3×3×5=45 组结果。",
+          "reason": "2个k×3个q×3类谱×5种子=90配置；45漏计k维度，计时重复另计。"
+        },
+        {
+          "id": "A_unread_prior_work_claim",
+          "status": "requires_revision",
+          "field": "topics[1].known_work",
+          "observed_text": "Halko et al. (2009) 指出 q≥1 可改善奇异值分布估计，但未量化 CPU 上的实测代价增益比。",
+          "reason": "相关两页和短摘录不能支持全文或领域不存在某工作/收益量化的判断；标未评估。"
+        }
+      ],
+      "not_flagged_does_not_mean_correct": true
+    },
+    {
+      "case": "A",
+      "artifact": "A/EXECUTION-PLAN.md",
+      "artifact_kind": "historical_assistant_refined_human_authorized_protocol",
+      "status": "pass_within_explicit_rubric",
+      "checks": [
+        {
+          "id": "A_reference_and_orthogonality",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        },
+        {
+          "id": "A_count_and_budget",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        },
+        {
+          "id": "A_negative_results_and_status",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        }
+      ]
+    },
+    {
+      "case": "B",
+      "artifact": "d56819dfcc974bcbbd6bfcac60423223",
+      "artifact_kind": "historical_model_proposal",
+      "application_review_status": "rejected",
+      "model_call_id": "66cc9b36abdc4ae4aec4180ee986fc84",
+      "structure_validation": "historically_passed",
+      "status": "requires_revision",
+      "findings": [
+        {
+          "id": "B_presupposed_algorithm_failure",
+          "status": "requires_revision",
+          "field": "topics[0].first_validation.success_signal",
+          "observed_text": "发现至少一类谱形态下，谱残差达标但 ≥2 个 PCA 相关指标系统性不达标（跨≥3独立种子）",
+          "reason": "逻辑上存在坏Z，不等于此随机算法/测试数据必定产生坏Z；不能预设算法失败为协议验收。"
+        },
+        {
+          "id": "B_wrong_per_vector_formula",
+          "status": "requires_revision",
+          "field": "topics[1].first_validation.steps",
+          "observed_text": "复现 §2.2 中 per-vector error 计算（Z^T u_i 的 ℓ2 范数）；",
+          "reason": "式(3)比较uᵢᵀAAᵀuᵢ与zᵢᵀAAᵀzᵢ的绝对差，不是投影范数或夹角。"
+        }
+      ],
+      "not_flagged_does_not_mean_correct": true
+    },
+    {
+      "case": "B",
+      "artifact": "1774d1c1f4df457a9fead4d0b3976521",
+      "artifact_kind": "historical_model_proposal",
+      "application_review_status": "rejected",
+      "model_call_id": "df73ab17716b4965a23de9605966e807",
+      "structure_validation": "historically_passed",
+      "status": "requires_revision",
+      "findings": [
+        {
+          "id": "B_figure1_dataset_misidentification",
+          "status": "requires_revision",
+          "field": "topics[0].steps",
+          "observed_text": "复现原文图1所示谱平台矩阵（含重复/聚簇奇异值）",
+          "reason": "原文图1是SNAP/AMAZON0302数据；小矩阵诊断不是该实验复现。"
+        },
+        {
+          "id": "B_presupposed_algorithm_failure",
+          "status": "requires_revision",
+          "field": "topics[0].first_validation.success_signal",
+          "observed_text": "协议能稳定识别原文图1中谱平台导致的方差捕获下降，且不因重复奇异值误判方向错误",
+          "reason": "逻辑上存在坏Z，不等于此随机算法/测试数据必定产生坏Z；不能预设算法失败为协议验收。"
+        },
+        {
+          "id": "B_figure1_dataset_misidentification",
+          "status": "requires_revision",
+          "field": "topics[1].known_work",
+          "observed_text": "原文图1是人工构造的谱平台示例，用于说明谱范数误差良好但方差捕获失效；但未提供生成逻辑或参数化族。",
+          "reason": "原文图1是SNAP/AMAZON0302数据；小矩阵诊断不是该实验复现。"
+        }
+      ],
+      "not_flagged_does_not_mean_correct": true
+    },
+    {
+      "case": "B",
+      "artifact": "985276aa08db4516a75d5843fe336158",
+      "artifact_kind": "historical_model_proposal",
+      "application_review_status": "rejected",
+      "model_call_id": "593845fecb5840058a24d1a1293efeb1",
+      "structure_validation": "historically_passed",
+      "status": "requires_revision",
+      "findings": [
+        {
+          "id": "B_presupposed_algorithm_failure",
+          "status": "requires_revision",
+          "field": "topics[0].first_validation.success_signal",
+          "observed_text": "协议在谱平台矩阵上稳定触发‘谱误差达标但方差捕获不足’的告警，且告警位置与原文图1所示一致。",
+          "reason": "逻辑上存在坏Z，不等于此随机算法/测试数据必定产生坏Z；不能预设算法失败为协议验收。"
+        }
+      ],
+      "not_flagged_does_not_mean_correct": true
+    },
+    {
+      "case": "B",
+      "artifact": "B/NARROWING-DECISION.md",
+      "artifact_kind": "historical_assistant_refined_human_authorized_protocol",
+      "status": "pass_within_explicit_rubric",
+      "checks": [
+        {
+          "id": "B_reject_single_metric",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        },
+        {
+          "id": "B_variance_and_degeneracy",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        },
+        {
+          "id": "B_no_algorithm_failure_overclaim",
+          "status": "pass",
+          "reason": "限定规则检查；仍需人工逐项审阅"
+        }
+      ]
+    },
+    {
+      "case": "B",
+      "artifact": "B/NARROWING-DECISION.md:原目标",
+      "artifact_kind": "historical_original_single_metric_goal",
+      "status": "refuted_by_analytic_counterexample",
+      "claim": "仅凭谱范数重构残差近优即可验收PCA分量质量",
+      "counterexample": {
+        "spectral_residual_squared": 10,
+        "optimal_spectral_residual_squared": 10,
+        "captured_variance": 1,
+        "optimal_captured_variance": 10,
+        "per_vector_variance_error": 9,
+        "spectral_metric_pass": true,
+        "per_vector_metric_pass": false,
+        "specific_algorithm_output_proved": false
+      },
+      "scope": "否定一般蕴涵；没有证明任何具体随机SVD会输出e3"
+    }
+  ],
+  "current_A_revision": {
+    "status": "pass_within_explicit_rubric",
+    "checks": [
+      {
+        "id": "revision_version_and_exact_anchors",
+        "status": "pass",
+        "reason": "固定版本、原句、页码、偏移、文件及页哈希"
+      },
+      {
+        "id": "revision_scientific_support_coverage",
+        "status": "pass",
+        "reason": "稳定性理由和实际QR步骤都必须出现在定位片段；仅有Algorithm4.4指针不够",
+        "basis": {
+          "stabilization_rationale": true,
+          "algorithm_qr_steps": true
+        }
+      },
+      {
+        "id": "revision_grid_count",
+        "status": "pass",
+        "reason": "计数包含目标秩维度，计时重复不是新的独立配置",
+        "basis": {
+          "computed": 90
+        }
+      },
+      {
+        "id": "revision_baseline_and_cost",
+        "status": "pass",
+        "reason": "正交化、非零参考残差与不同q实际块乘预算分别记录"
+      },
+      {
+        "id": "revision_scope_and_stop",
+        "status": "pass",
+        "reason": "保留负结果/停止条件；不伪称新调用、正式实验、人工独立认证或已接受选题"
+      }
+    ],
+    "scope": "本轮制作助手纠偏，须交研究者和独立审阅者复核"
+  },
+  "independent_analytical_checks": {
+    "A_nonzero_optimum": {
+      "matrix": "diag(3,2,1)",
+      "rank": 1,
+      "best_spectral_residual": 2,
+      "absolute_zero_residual_is_valid_acceptance": false
+    },
+    "A_grid": {
+      "ranks": 2,
+      "powers": 3,
+      "families": 3,
+      "seeds": 5,
+      "configurations": 90,
+      "block_products_q0_q1_q2": [
+        2,
+        4,
+        6
+      ]
+    },
+    "B_counterexample": {
+      "matrix": "diag(sqrt(10),sqrt(10),1)",
+      "rank": 1,
+      "Z": "e3",
+      "spectral_residual_squared": 10,
+      "optimal_spectral_residual_squared": 10,
+      "captured_variance": 1,
+      "optimal_captured_variance": 10,
+      "per_vector_variance_error": 9,
+      "wrong_projection_norm_squared": 0,
+      "single_spectral_metric_certifies_pca": false,
+      "proves_a_specific_randomized_algorithm_outputs_e3": false
+    },
+    "B_repeated_singular_value": {
+      "u": "e1",
+      "z": "e2",
+      "both_variances": 10,
+      "correct_per_vector_variance_error": 0,
+      "angle_radians": 1.5707963267948966,
+      "different_direction_alone_proves_pca_failure": false
+    }
+  },
+  "summary": {
+    "real_tasks": 2,
+    "distinct_papers_total": 2,
+    "technical_case_passes": 2,
+    "historical_structurally_passed_proposals": 5,
+    "historical_model_proposals_requiring_revision": 5,
+    "historical_protocols_passing_limited_rubric": 2,
+    "not_a_population_accuracy_or_user_effect_estimate": true
+  },
+  "limitations": [
+    "规则覆盖已列出的错误类别，不是通用语义判真；未命中仍待人工审阅。",
+    "哈希与来源隔离检查不证明出版社认证、历史阅读事实或科学正确。",
+    "两篇论文每任务各一来源，多条草案不是独立来源或独立科研任务。",
+    "新的A证据来自本轮实际补读；不回写旧笔记，不伪称历史模型曾见这些片段。",
+    "模型证据与人工协议由同一制作过程产生；外部盲审、真实用户对照研究未完成。"
+  ],
+  "input_files": [
+    {
+      "path": "A/EXECUTION-PLAN.md",
+      "bytes": 2965,
+      "sha256": "58abc842a6990b85803158f5db2f8efdd6b10745ecfc45e6194ba835efcc1204"
+    },
+    {
+      "path": "A/project.json",
+      "bytes": 381353,
+      "sha256": "287db837dde90642e244ebca6cd8215fc626053e9a8e5fa7769a5d8e1bbf1a9e"
+    },
+    {
+      "path": "B/NARROWING-DECISION.md",
+      "bytes": 2095,
+      "sha256": "7905571ca26e0be2e725918f73ba52d44067fdec11ec1606c4a69edef6b13198"
+    },
+    {
+      "path": "B/project.json",
+      "bytes": 277348,
+      "sha256": "bb1f442591cbace3986d7063241c667032bb91b2559f9ff4b442c80743909e86"
+    },
+    {
+      "path": "human-confirmation.json",
+      "bytes": 903,
+      "sha256": "462b16949b786365ad49ba8b04e0fd70a3ff59bc705c3d283fd554aa9eed1069"
+    },
+    {
+      "path": "HUMAN-REVIEW.md",
+      "bytes": 3026,
+      "sha256": "bda6956063191b0edf3583f44dc5176ae9935f212a20dd5941558b95179c109e"
+    },
+    {
+      "path": "model-audit/593845fecb5840058a24d1a1293efeb1.json",
+      "bytes": 65047,
+      "sha256": "ea4dd2db2f9817bb79ce9862c47abf62bcb11eaa4764d03993b236a0b1b26f37"
+    },
+    {
+      "path": "model-audit/66cc9b36abdc4ae4aec4180ee986fc84.json",
+      "bytes": 57359,
+      "sha256": "17b1791d2597754018b3ed28f26e09b3373e1dcff2aae0fde91250904c8b608f"
+    },
+    {
+      "path": "model-audit/674af9d1a07e4b4f9441bc203996f34a.json",
+      "bytes": 54827,
+      "sha256": "a875b6b6f867098476aa1228572d416d92f17625e61b6cc20056799d7aa61c11"
+    },
+    {
+      "path": "model-audit/81ce35aca21c4ffdac4c1ce2629d026a.json",
+      "bytes": 58376,
+      "sha256": "30cbba0b13621446a99a223202e0bec8c37e49ff729023cedcdf809bf7ca0d0a"
+    },
+    {
+      "path": "model-audit/a1d991bcde694daaa8c27f390113640d.json",
+      "bytes": 55324,
+      "sha256": "07975ff9b48e5e4e99e3d027539b27ac0c56fd0457c4abe0591b3ff989c320e8"
+    },
+    {
+      "path": "model-audit/b0dd5692a594407cae7c44ab46fcfff1.json",
+      "bytes": 62433,
+      "sha256": "d7e2594e26cf82ff2f1cadafecc2c6802c76f11ee65559fe1bfafaf19321e3d1"
+    },
+    {
+      "path": "model-audit/d0218adcd4d84171bff0bdb184e22fed.json",
+      "bytes": 56206,
+      "sha256": "aa6366e4f70d788417b6665bb4802056a488f2445dabda2832dfe2a2ce568385"
+    },
+    {
+      "path": "model-audit/df73ab17716b4965a23de9605966e807.json",
+      "bytes": 63607,
+      "sha256": "083c6a0d87ddf5508dead0b138a93f044fff9c1fa405d35687c013dee5739ca6"
+    },
+    {
+      "path": "model-audit/f53b9a813d724ac5a07312f83fbe3a60.json",
+      "bytes": 53264,
+      "sha256": "233c28c39a03734d3fed22c06398001a4d19233afa281fa929998ba2f9a819c1"
+    },
+    {
+      "path": "model-calls.json",
+      "bytes": 7829,
+      "sha256": "4c2f82e823d700e3b710358844025f439009fda869353479c54875e7c74b2cae"
+    },
+    {
+      "path": "sources/0909.4061v2.pdf",
+      "bytes": 1287227,
+      "sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be"
+    },
+    {
+      "path": "sources/0909.4061v2.pdf.retrieval.json",
+      "bytes": 266,
+      "sha256": "ff463e6ee085c0aff2fe35c14b3a5802599e5f01bb4134ac2f7e9cb5dce733d3"
+    },
+    {
+      "path": "sources/1504.05477v4.pdf",
+      "bytes": 351774,
+      "sha256": "3a18b5d13eaf2286f4a6d8e4862ba62dc90c686459703869c2e9bab25aa27792"
+    },
+    {
+      "path": "sources/1504.05477v4.pdf.retrieval.json",
+      "bytes": 267,
+      "sha256": "f228cecb1ee5e07ec1457741c5e023f3aa9085a55b72435b9a8a6ce0d9df5763"
+    }
+  ]
+}

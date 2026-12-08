@@ -34,6 +34,8 @@ WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MODEL_KEYS = (
     "YANZHENG_MODEL_PROVIDER", "DASHSCOPE_API_KEY", "QWEN_BASE_URL",
     "QWEN_MODEL", "QWEN_TIMEOUT_SECONDS", "QWEN_MAX_TOKENS",
+    "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
+    "DEEPSEEK_TIMEOUT_SECONDS", "DEEPSEEK_MAX_TOKENS",
 )
 DISABLED_MESSAGE = "在线试用不执行 Lean、数值子进程或外部文献检索；可查看公开材料与记录。"
 
@@ -201,7 +203,7 @@ class CloudDemo:
         public_model = self.core.ModelService(env_file=self.absent_env, environ={"YANZHENG_MODEL_PROVIDER": "demo"})
         self.public_app = self.core.create_app(
             self.process_root / "public.sqlite", model_client=public_model,
-            lean_client=_disabled_lean, evidence_client=self.evidence)
+            lean_client=_disabled_lean, evidence_client=self.evidence, online_reviews=False)
 
     def _cleanup(self):
         now = self.clock()
@@ -225,7 +227,7 @@ class CloudDemo:
                                  enabled=self.model_enabled)
             application = self.core.create_app(
                 directory / "demo.sqlite", model_client=model,
-                lean_client=_disabled_lean, evidence_client=self.evidence)
+                lean_client=_disabled_lean, evidence_client=self.evidence, online_reviews=False)
             now = self.clock()
             self.sessions[token] = Session(application, model, directory, now, now)
             self.issued.append(now)
@@ -339,7 +341,8 @@ class CloudDemo:
             await answer({"environment": {"available": False, "error_code": "cloud_execution_disabled",
                                           "automatic_downloads": False, "mathlib_used": False}})
             return
-        if method == "GET" and (path.startswith("/static/") or path == "/api/library"
+        if method == "GET" and (path == "/showcase" or path.startswith("/api/showcase/")
+                                or path.startswith("/static/") or path == "/api/library"
                                 or path.startswith("/api/library/artifacts/") or path == "/api/lean/cases"):
             await self.public_app(self._child_scope(scope), receive, send)
             return
@@ -402,7 +405,7 @@ class CloudDemo:
         try:
             if session.requests > self.request_limit:
                 # Export remains available after the general request cap.
-                if method != "GET" or not re.fullmatch(r"/api/projects/[^/]+/(export|plan|decision-package)", path):
+                if method != "GET" or not re.fullmatch(r"/api/projects/[^/]+/(export|plan|decision-package|reproducibility-export)", path):
                     await answer({"detail": "本会话请求次数已达上限；请导出项目后结束试用。"}, 429)
                     return
             if method in WRITE_METHODS:
@@ -415,22 +418,28 @@ class CloudDemo:
                     return
                 session.mutations += 1
                 if (path.endswith("/literature-search") or path.endswith("/experiments")
-                        or path.endswith("/lean/runs")):
+                        or path.endswith("/micro-experiments")
+                        or path.endswith("/lean/runs") or path.endswith("/lean/sketch") or path == "/api/lean/warmup"):
                     await answer({"detail": DISABLED_MESSAGE, "code": "cloud_execution_disabled"}, 503)
                     return
-                if path in ("/api/projects", "/api/theory/examples"):
+                if path in ("/api/projects", "/api/theory/examples") or re.fullmatch(r"/api/evaluation/tasks/[^/]+/create", path):
                     if len(session.application.state.store.list()) >= self.project_limit:
                         await answer({"detail": f"每个试用会话最多创建 {self.project_limit} 个项目。"}, 429)
                         return
+            if path == "/api/model/config":
+                await answer({"detail": "在线试用不支持读取或修改服务端模型密钥配置。",
+                              "code": "cloud_config_disabled"}, 403)
+                return
             if method == "GET" and path == "/api/status":
                 model = session.model.status()
+                provider_id = model.get("provider") if model.get("provider") in ("deepseek", "qwen") else "qwen"
                 await answer({
-                    "mode": "qwen" if model["configured"] else "demo",
+                    "mode": provider_id if model["configured"] else "demo",
                     "model_connected": model["state"] == "verified", "model": model,
                     "storage": "isolated_temporary_sqlite", "version": "0.5.0-cloud-demo",
                     "cloud_demo": True,
                     "capabilities": {
-                        "direction_generation": "qwen_available" if model["configured"] else "demo",
+                        "direction_generation": f"{provider_id}_available" if model["configured"] else "demo",
                         "literature_search": "unavailable_in_cloud", "model": model["state"],
                         "experiments": "unavailable_in_cloud", "skill_workflow": True,
                         "reading_notes": True, "theory_workspace": True,

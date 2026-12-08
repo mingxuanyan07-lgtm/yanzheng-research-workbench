@@ -119,7 +119,7 @@ def _worker_environment():
         upper = key.upper()
         if any(part in upper for part in ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")):
             continue
-        if upper.startswith(("QWEN_", "DASHSCOPE_", "OPENAI_", "YANZHENG_MODEL_", "PYTHON")):
+        if upper.startswith(("QWEN_", "DASHSCOPE_", "DEEPSEEK_", "OPENAI_", "YANZHENG_MODEL_", "PYTHON")):
             continue
         environment[key] = value
     environment.update(_THREAD_ENV)
@@ -235,6 +235,9 @@ def export_csv(record):
     buffer = io.StringIO(newline="")
     fields = ["experiment_id", "dataset_id", "rows", "cols", "target_rank", "p", "q", "sampling_seed", "relative_error", "baseline_error", "baseline_error_ratio", "time_ms", "matrix_passes", "sample_width", "matrix_sha256"]
     restored = record.get("backup_restore")
+    if any("spectral_upper_bound" in row for row in record.get("rows", [])):
+        fields.extend(["spectral_residual", "projection_residual", "optimal_spectral_residual",
+                       "spectral_upper_bound", "bound_ratio", "orthogonality_error", "spectral_tolerance"])
     if restored:
         fields.extend(["record_origin", "restored_at", "revalidated_on_this_machine"])
     writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")

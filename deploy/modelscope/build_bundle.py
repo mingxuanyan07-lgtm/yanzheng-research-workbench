@@ -19,14 +19,15 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "webapp/evidence_registry_manifest.json"
 REGISTRY_SHA256 = "680f0551ed3d01bed45447b8356268c457686fdb4bed12d66c027a83af2236b0"
 PYTHON_MODULES = (
-    "app", "catalog", "engine", "evidence_access", "evidence_registry",
-    "experiment_worker", "experiments", "lean_api", "lean_service", "lean_worker",
-    "literature_service", "model_service", "planner", "storage", "theory",
-    "theory_examples", "theory_review", "workflow",
+    "app", "benchmark_service", "benchmark_sources", "competition_showcase", "catalog", "engine", "entailment_service", "evidence_access", "evidence_registry",
+    "experiment_worker", "experiments", "falsification_service", "lean_api", "lean_service", "lean_sketch_service",
+    "lean_worker", "literature_service", "micro_experiment_worker", "micro_experiments", "model_service", "planner",
+    "review_bridge", "storage", "theory", "theory_examples", "theory_review", "workflow", "verification_pipeline",
 )
 STATIC_FILES = (
-    "index.html", "app.js", "styles.css", "workbench-polish.css",
-    "lean-ui.js", "companion.js", "assets/favicon.svg", "assets/icons.svg",
+    "showcase.html", "showcase.css", "showcase.js", "proposal-review.html", "proposal-review.js",
+    "index.html", "app.js", "styles.css", "workbench-polish.css", "atlas-cosmos.js",
+    "lean-ui.js", "validation-pipeline.js", "companion.js", "assets/favicon.svg", "assets/icons.svg",
     "assets/research-dragon.png", "assets/lucide/LICENSE",
 )
 LUCIDE_ICONS = (
@@ -50,16 +51,29 @@ LEAN_FILES = (
     ".gitattributes", "Audit.lean", "cases.json", "lake-manifest.json",
     "lakefile.toml", "lean-toolchain", "reviewed-sources.json",
     "cases/DirectAxiom.lean", "cases/DirectSorry.lean",
+    "cases/ErrorTriangleSplit.lean", "cases/ExperimentGridCount.lean",
     "cases/ImplicationIdentity.lean", "cases/IndirectAxiom.lean",
     "cases/IndirectSorry.lean", "cases/InvalidEquality.lean",
-    "cases/NatAddZero.lean", "cases/NativeTrust.lean", "cases/TimeoutFixture.lean",
+    "cases/NatAddZero.lean", "cases/NativeTrust.lean",
+    "cases/PcaVarianceGapWitness.lean", "cases/RsvdPassBudget.lean",
+    "cases/TimeoutFixture.lean",
 )
 PUBLIC_JSON = (
+    "output/public-cases/20261023/model-calls.json",
+    "webapp/competition_data/run.json",
+    "webapp/competition_data/gate-replay.json",
+    "webapp/competition_data/response-a.json", "webapp/competition_data/response-b.json",
+    "webapp/competition_data/lean-controls.json", "webapp/competition_data/lean-fresh-cache.json",
     "output/math-ai-workbench/experiment-data.json",
     "output/math-ai-workbench/research-direction-map.json",
     "output/literature-search-skill/cases/forward-trial/literature-search.json",
     "output/literature-search-skill/cases/forward-trial/direction-handoff.json",
     "output/project-review/cases.json",
+)
+EXHIBIT_FILES = (
+    "output/public-cases/20261023/sources/0909.4061v2.pdf",
+    "output/public-cases/20261023/sources/1504.05477v4.pdf",
+    "webapp/competition_data/results.csv", "webapp/competition_data/codex-case-review.md",
 )
 CLOUD_FILES = (
     "deploy/modelscope/cloud_app.py",
@@ -157,7 +171,7 @@ def runtime_allowlist(extra_css):
         + [f"webapp/static/assets/lucide/{name}.svg" for name in LUCIDE_ICONS]
         + list(SKILL_FILES)
         + [f"lean/short-lemmas/{name}" for name in LEAN_FILES]
-        + list(PUBLIC_JSON) + list(CLOUD_FILES) + extras
+        + list(PUBLIC_JSON) + list(EXHIBIT_FILES) + list(CLOUD_FILES) + extras
     )
     return sorted(set(paths))
 

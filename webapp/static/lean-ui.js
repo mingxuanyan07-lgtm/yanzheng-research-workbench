@@ -13,6 +13,8 @@
   const valueText = value => value === null || value === undefined ? "未记录" : typeof value === "boolean" ? (value ? "是" : "否") : typeof value === "object" ? JSON.stringify(value) : String(value);
   const line = (title, value) => `<div class="lean-detail-row"><dt>${escape(title)}</dt><dd>${escape(valueText(value))}</dd></div>`;
   const nameList = value => Array.isArray(value) ? value.length ? value.map(valueText).join("、") : "无" : "未记录";
+  const millis = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? `${value.toLocaleString("zh-CN", { maximumFractionDigits: 3 })} ms` : "未记录";
+  const seconds = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? `${value.toLocaleString("zh-CN", { maximumFractionDigits: 3 })} 秒` : "未记录";
   const STATUS = {
     passed: ["形式陈述通过", "passed"],
     error: ["核验错误或信任检查未通过", "error"],
@@ -281,11 +283,13 @@
       const env = object(record.environment) ? record.environment : {};
       const source = object(record.source) ? record.source : {};
       const execution = object(record.execution) ? record.execution : {};
+      const limits = object(execution.resource_limits) ? execution.resource_limits : {};
+      const timeoutPhase = own({ auditor_build: "审计器构建", preparation: "导入准备", verification: "案例执行" }, execution.timeout_phase) || valueText(execution.timeout_phase);
       const formal = object(record.formal_statement) ? record.formal_statement : {};
       const context = object(entry.context) ? entry.context : {};
       const files = array(source.files);
       const dependencies = array(env.dependencies).map(valueText).join("；") || "未记录";
-      return `<dl class="lean-detail-list">${line("记录 ID", entry.id)}${line("核验 ID", record.id)}${line("工具链", env.toolchain)}${line("Lean 构建", env.lean_commit)}${line("工具链二进制 SHA-256", env.binary_sha256)}${line("依赖", dependencies)}${line("mathlib 参与", env.mathlib_used)}${line("外部依赖", nameList(env.external_packages))}${line("准确展开类型 SHA-256", formal.elaborated_sha256)}${line("完整编译源码 SHA-256", source.sha256)}${line("已审查源码匹配", source.reviewed_sources_match)}${line("编译已启动", execution.compiler_started)}${line("退出码", execution.exit_code)}${line("进程组终止确认", execution.tree_termination_confirmed)}${line("资源限制", execution.resource_limits)}${line("执行状态", record.provenance?.execution_state)}${line("项目已保存卡版本", context.card_version)}${line("项目已保存卡 SHA-256", context.card_sha256)}${line("关联状态", entry.association_status)}</dl>
+      return `<dl class="lean-detail-list">${line("记录 ID", entry.id)}${line("核验 ID", record.id)}${line("工具链", env.toolchain)}${line("Lean 构建", env.lean_commit)}${line("工具链二进制 SHA-256", env.binary_sha256)}${line("依赖", dependencies)}${line("mathlib 参与", env.mathlib_used)}${line("外部依赖", nameList(env.external_packages))}${line("准确展开类型 SHA-256", formal.elaborated_sha256)}${line("完整编译源码 SHA-256", source.sha256)}${line("已审查源码匹配", source.reviewed_sources_match)}${line("编译已启动", execution.compiler_started)}${line("案例执行已启动", execution.case_started)}${line("导入准备耗时", millis(execution.preparation_duration_ms))}${line("案例执行耗时", millis(execution.case_duration_ms))}${line("超时阶段", timeoutPhase)}${line("导入准备时限", seconds(limits.preparation_wall_seconds))}${line("案例执行时限", seconds(limits.wall_seconds))}${line("总编译时限", seconds(limits.total_compiler_wall_seconds))}${line("退出码", execution.exit_code)}${line("进程组终止确认", execution.tree_termination_confirmed)}${line("资源限制", execution.resource_limits)}${line("执行状态", record.provenance?.execution_state)}${line("项目已保存卡版本", context.card_version)}${line("项目已保存卡 SHA-256", context.card_sha256)}${line("关联状态", entry.association_status)}</dl>
         ${formal.elaborated ? `<p class="lean-muted">Lean 实际展开的目标类型</p><pre class="lean-code">${escape(formal.elaborated)}</pre>` : ""}
         ${files.length ? `<p class="lean-muted">输入文件指纹</p><ul class="lean-file-list">${files.map(file => `<li>${escape(file?.path)}<code class="lean-hash">${escape(file?.sha256)}</code></li>`).join("")}</ul>` : ""}
         <p class="lean-muted">资源限制和凭据剥离不构成运行任意代码的通用安全沙箱。</p>`;
@@ -341,7 +345,7 @@
       return `<section id="lean-workspace" class="panel lean-panel" data-project-id="${escape(id)}" aria-busy="${state.loading || localBusy ? "true" : "false"}">
         <div class="lean-panel-heading"><div><p class="lean-eyebrow">可选形式核验</p><h2>Lean 固定引理核验（试点）</h2></div><span class="lean-status lean-status-${environment?.available === true && !environmentError ? "passed" : "unavailable"}">${escape(environmentLabel)}</span></div>
         <p class="lean-intro">手动运行已注册的固定案例。通过仅针对本次准确形式陈述，不会关闭命题卡的待核查义务，也不会将整张卡标为已证明。</p>
-        <p class="lean-warning" role="note"><strong>受限交付提示：</strong>当前 Lean 超时可靠性未通过；历史记录出现过间歇超时，单次通过不等于稳定。演示或试用时请如实说明，不要把本试点作为正式稳定版能力展示。</p>
+        <p class="lean-warning" role="note"><strong>固定案例范围与限时：</strong>固定案例核验将导入准备与案例执行分别限时；当前实测覆盖固定短引理，超时与环境失败单独记录，尚未验证重启后的冷文件缓存。</p>
         <p class="lean-muted">关联依据项目已保存的命题，本机草稿不参与判断。固定案例与自然语言研究命题是否对应，仍需数学审阅。</p>
         <div class="lean-controls"><label class="lean-picker-label" for="lean-case-picker">注册案例<select class="lean-case-picker" id="lean-case-picker" data-project-id="${escape(id)}"${busy || state.loading || !catalogLoaded || caseError ? " disabled" : ""}>${unavailableChoice}${optionsHtml || '<option value="">案例目录尚不可用</option>'}</select></label>
           <div class="lean-action-row"><button type="button" class="lean-button lean-secondary" data-action="lean-refresh" data-project-id="${escape(id)}"${state.loading || busy ? " disabled" : ""}>${state.loading ? "正在读取…" : "刷新环境与历史"}</button><button type="button" class="lean-button lean-primary" data-action="lean-run" data-project-id="${escape(id)}"${runDisabled ? " disabled" : ""}>${localBusy ? "正在核验…" : "运行固定案例"}</button></div></div>

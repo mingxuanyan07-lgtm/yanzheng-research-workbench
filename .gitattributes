@@ -11,9 +11,16 @@
 *.cmd text eol=crlf
 *.png binary
 *.jpg binary
+*.jpeg binary
+*.pdf binary
+*.pptx binary
+*.mp4 binary
+*.zip binary
+*.db binary
 # Byte-exact runtime archives and accepted evidence originals must not be re-encoded.
 # These files are addressed by SHA256 (evidence registry manifest / frozen source locks).
 output/** -text
 lean/** -text
 webapp/evidence_registry.py -text
 webapp/evidence_registry_manifest.json -text
+webapp/competition_data/** -text

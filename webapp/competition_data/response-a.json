@@ -1,0 +1,95 @@
+{
+  "stage": "directions_ready",
+  "questions": [],
+  "topics": [
+    {
+      "id": "t1-cpu-rsvd-baseline",
+      "title": "CPU复现随机SVD基线：q=0/1/2误差-耗时-访问代价对比",
+      "question": "在普通Windows笔记本CPU上，固定k=10/20、p=10、三类谱、5种子，q=0/1/2时，随机SVD重构误差、总耗时与矩阵访问次数（2q+2）如何系统变化？",
+      "known_work": "Halko et al. (2009) 提出Algorithm 4.3与4.4；其中Algorithm 4.4明确要求每轮A/Q乘后正交化以缓解舍入误差，且在浮点下更稳定。原文未报告具体q值在CPU上的实测耗时或误差阈值比较。",
+      "potential_difference": "本复现聚焦可复现的CPU环境约束（无GPU、float64、固定种子）、显式分离矩阵访问预算（2q+2）与实际计时（含QR开销），并按相同误差阈值反查耗时——区别于原文泛化结论，形成可验证的本地性能协议。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_6ccd9c098b654a3095b05e146533e2ac_S001",
+          "relation": "supports",
+          "claim": "Algorithm 4.4是推荐实现，其浮点稳定性优于Algorithm 4.3，步骤明确包含每轮Q正交化。",
+          "note_id": "92af2814e62d4afcafecb0e7c0d827d8"
+        }
+      ],
+      "first_validation": {
+        "steps": ["1. 实现Algorithm 4.4（q=0/1/2），确保每轮A/Q乘后调用np.linalg.qr；2. 对256×192冒烟矩阵生成3类谱（指数/缓慢衰减/平台尾部），k=10，种子0；3. 计算重构误差‖A−QQᵀA‖₂/‖A‖₂，记录总耗时（含QR与压缩SVD）、矩阵访问次数；4. 与float64截断SVD误差对比，确认q=0是否满足基础精度"],
+        "baseline": "q=0时，误差≤1e−2且耗时<500ms（256×192，k=10）",
+        "metrics": ["相对重构误差（L2范数）", "总耗时（秒，三次均值）", "矩阵访问次数（2q+2）"],
+        "success_signal": "q=0在冒烟配置下误差与耗时落入基线范围，且Q正交性‖QᵀQ−I‖₂<1e−12"
+      },
+      "resources": ["Python 3.9+, NumPy 1.23+, 单核CPU", "固定随机种子（0–4）", "256×192与512×384合成矩阵"],
+      "stop_conditions": ["冒烟测试中q=0误差>5e−2或耗时>2s", "Q正交性‖QᵀQ−I‖₂>1e−10", "任意配置出现NaN或SVD收敛失败"],
+      "risks": ["QR实现未归一化导致Q秩亏损", "不同q下计时未隔离矩阵访问与内存拷贝开销", "平台尾部谱对q敏感但未设专用验证"],
+      "open_questions": ["q=1是否在k=20时比q=0降低误差≥30%？", "相同矩阵访问预算（如2q+2=6）下，q=2是否比q=0更慢但误差更低？", "缓慢衰减谱下q=0/1/2误差差异是否随矩阵尺寸扩大而加剧？"],
+      "readiness": "provisional"
+    },
+    {
+      "id": "t2-qr-stability-check",
+      "title": "正交化稳定性验证：q轮QR对Q条件数与残差的影响",
+      "question": "在q=1/2时，Algorithm 4.4中每轮QR是否显著改善Q的数值正交性与最终重构残差？是否观察到Remark 4.3所述的舍入误差抑制效应？",
+      "known_work": "Remark 4.3指出：浮点下，奇异值<µ^{1/(2q+1)}‖A‖的信息将丢失；正交化可缓解该问题。但原文未给出CPU上Q条件数、残差演化曲线或µ^{1/(2q+1)}的实测验证。",
+      "potential_difference": "本候选不比较q间性能，而聚焦q≥1时内部稳定性：记录每轮Q的‖QᵀQ−I‖₂、κ(Q)及中间残差‖A−QQᵀA‖₂演化，验证正交化是否在有限精度下延缓误差积累——这是Algorithm 4.4被推荐的核心依据，但需本地实证。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_6ccd9c098b654a3095b05e146533e2ac_S001",
+          "relation": "supports",
+          "claim": "Remark 4.3明确指出舍入误差导致小奇异值信息丢失，正交化是推荐补救措施。",
+          "note_id": "92af2814e62d4afcafecb0e7c0d827d8"
+        }
+      ],
+      "first_validation": {
+        "steps": ["1. 在512×384指数谱矩阵（k=20，种子0）上运行q=1/2的Algorithm 4.4；2. 每轮迭代后记录Q的‖QᵀQ−I‖₂与κ(Q)；3. 记录每轮后‖A−QQᵀA‖₂；4. 对比q=1单轮vs q=2两轮的最终残差与Q条件数"],
+        "baseline": "q=1时，第1轮后‖QᵀQ−I‖₂<1e−12，最终残差≤1e−3；q=2时，第2轮后‖QᵀQ−I‖₂<1e−11",
+        "metrics": ["每轮Q的‖QᵀQ−I‖₂", "Q的条件数κ(Q)", "每轮后重构残差‖A−QQᵀA‖₂"],
+        "success_signal": "q=2的最终‖QᵀQ−I‖₂比q=1低至少一个数量级，且残差下降趋势在第2轮持续"
+      },
+      "resources": ["同t1-cpu-rsvd-baseline", "512×384指数谱矩阵", "NumPy linalg.cond与norm"],
+      "stop_conditions": ["任一轮Q条件数κ(Q)>1e14", "某轮‖QᵀQ−I‖₂>1e−8", "残差在第2轮未继续下降"],
+      "risks": ["条件数计算本身引入额外误差", "单次种子无法反映统计趋势", "未控制A∗Q乘法中的缓存效应"],
+      "open_questions": ["Q正交性改善是否随q增加呈指数收敛？", "平台尾部谱是否在q=1时即触发Remark 4.3的µ^{1/3}阈值？", "不同QR实现（householder vs givens）对稳定性影响是否可测？"],
+      "readiness": "provisional"
+    },
+    {
+      "id": "t3-access-budget-equivalence",
+      "title": "矩阵访问预算等效性验证：固定2q+2下q对误差-耗时权衡",
+      "question": "当强制统一矩阵访问次数（如2q+2=6），q=0（访问3次）vs q=2（访问6次）是否因访问模式差异导致误差或耗时不可比？是否存在访问预算内最优q？",
+      "known_work": "原文定义访问代价为2q+2，但未验证该线性模型在CPU缓存层级下的有效性；也未测试固定访问次数下不同q的实测表现。",
+      "potential_difference": "本候选打破q与访问次数的默认绑定，主动构造‘等访问预算’场景（如q=0访问3次 vs q=2访问6次），测量误差与耗时真实分布，检验2q+2是否为合理预算代理——这直接支撑后续资源受限场景的算法选型。",
+      "novelty_status": "needs_review",
+      "evidence": [
+        {
+          "source_id": "lit_6ccd9c098b654a3095b05e146533e2ac_S001",
+          "relation": "background",
+          "claim": "Algorithm 4.3与4.4的理论访问代价为2q+2次矩阵乘，但原文未在有限硬件上验证该代价与实测耗时的线性关系。",
+          "note_id": null
+        }
+      ],
+      "first_validation": {
+        "steps": ["1. 设定目标访问次数N=6；2. 对q=0，执行3次AΩ（非标准流程，仅用于对比）；对q=2，执行标准Algorithm 4.4（6次访问）；3. 在384×288缓慢衰减谱矩阵（k=15，种子1）上运行；4. 记录误差、总耗时、内存带宽占用（psutil）"],
+        "baseline": "q=2在N=6下误差比q=0低≥40%，且耗时增幅<2.5倍",
+        "metrics": ["相对重构误差", "总耗时（秒）", "矩阵访问实际耗时占比（通过计时分段）"],
+        "success_signal": "q=2误差优势显著，且其额外耗时主要来自计算而非访存瓶颈"
+      },
+      "resources": ["同t1-cpu-rsvd-baseline", "384×288缓慢衰减谱矩阵", "psutil或time.perf_counter分段计时"],
+      "stop_conditions": ["q=0在N=6下无法完成3次独立AΩ（内存溢出）", "q=2耗时超q=0的3倍", "误差差异<10%且无统计显著性（t检验p>0.05）"],
+      "risks": ["q=0非标准流程缺乏理论保证", "分段计时不精确导致访存归因错误", "缓慢衰减谱对q选择不敏感，需补充平台尾部验证"],
+      "open_questions": ["访问预算N=4/8/10下q的最优选择是否一致？", "不同矩阵密度（稀疏vs稠密）是否改变q的性价比拐点？", "CPU缓存行大小是否与2q+2存在隐式耦合？"],
+      "readiness": "provisional"
+    }
+  ],
+  "recommendation": {
+    "topic_id": "t1-cpu-rsvd-baseline",
+    "reason": "该候选严格对应用户初始目标——形成可执行复现计划，边界最清晰（q=0/1/2、三类谱、固定种子、CPU约束），且首日即可完成冒烟验证；其成功直接支撑后续两个候选的启动，失败则暴露基础实现缺陷，止损成本最低。",
+    "would_change_if": ["若冒烟测试中q=0误差>5e−2，说明正交化缺失或QR实现有误，需优先转向t2-qr-stability-check", "若q=0耗时远超预期（>2s），表明环境配置异常，需检查NumPy BLAS绑定", "若用户明确要求跳过基线、直奔稳定性分析，则t2优先级上升"]
+  },
+  "assumptions": [],
+  "search_queries": ["randomized SVD CPU performance q=0 1 2", "Algorithm 4.4 numerical stability floating point", "matrix access cost randomized svd cache effects"],
+  "revision_note": "已移除所有文献编号、DOI、URL及方括号引用；evidence.source_id严格使用lit_前缀ID；note_id仅引用reading_notes中提供的唯一ID；claims限于所引笔记内容范围；未预设任何实验结果；所有指标、基线、停止条件均为本项目拟定协议，不冒充论文结论。"
+}

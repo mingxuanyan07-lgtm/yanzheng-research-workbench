@@ -260,7 +260,9 @@ def validate(record, *, allow_saved_unbound_evidence=False):
                     iso(snapshot.get("checked_at"), ep + ".note_snapshot.checked_at")
                     if snapshot.get("confirmed") is not True:
                         fail(ep + ".note_snapshot.confirmed", "must be true for a bound reading note")
-                    choice(snapshot.get("origin"), ep + ".note_snapshot.origin", ("user_attested",))
+                    choice(snapshot.get("origin"), ep + ".note_snapshot.origin", ("user_attested", "curated_example"))
+                    if snapshot.get("origin") == "curated_example" and "document_anchor" not in snapshot:
+                        fail(ep + ".note_snapshot.document_anchor", "a curated direction citation requires a pinned excerpt")
                     if "document_anchor" in snapshot:
                         ap = ep + ".note_snapshot.document_anchor"
                         anchor_fields = {"document_id", "page", "start", "end", "quote", "file_sha256", "page_sha256"}

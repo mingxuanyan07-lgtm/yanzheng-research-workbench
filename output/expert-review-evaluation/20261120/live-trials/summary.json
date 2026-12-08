@@ -1,0 +1,29 @@
+{
+  "prompt_version": "skill-workflow-v1.5",
+  "trials": [
+    {
+      "case": "A",
+      "actual_attempts": 1,
+      "request_id": "a24f8e42-12e4-9841-85bc-ab3bbc00eca3",
+      "provider_status": "success",
+      "contract_passed": false,
+      "stage": "directions_ready",
+      "bounded_rule_findings": null,
+      "automatically_accepted": false
+    },
+    {
+      "case": "B",
+      "actual_attempts": 1,
+      "request_id": "4958219b-21e4-93e6-ad48-39dbb75c28f6",
+      "provider_status": "success",
+      "contract_passed": true,
+      "stage": "directions_ready",
+      "bounded_rule_findings": 0,
+      "automatically_accepted": false
+    }
+  ],
+  "automatic_retries": 0,
+  "research_database_modified": false,
+  "scope": "Selected public-task trial(s); contract and limited known-error rules are separate from scientific truth. No proof or formal 90-configuration experiment was run.",
+  "count_note": "Findings count is taken from rubric.findings, not the number of review metadata fields. Contract-rejected output is not graded."
+}

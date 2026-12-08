@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const state = { projects: [], project: null, view: "explore", status: null, statusLoading: false, opening: 0, mutating: false, generating: false, literatureBusy: false, experimentBusy: false, experimentLoading: false, experimentWorkspaces: {}, experimentDrafts: {}, readingDrafts: {}, answerDrafts: {}, materialDrafts: {}, literatureDrafts: {}, reasonDrafts: {}, library: null, libraryLoading: false, validationMode: "numeric", theoryWorkspaces: {}, theoryWorkspaceRevisions: {}, theoryDrafts: {}, theoryLoading: {}, theoryErrors: {}, theoryBusy: false };
+  const state = { projects: [], project: null, view: "explore", status: null, modelConfig: null, modelConfigSaving: false, benchmark: null, benchmarkLoading: false, leanWarming: false, leanWarmupResult: null, projectEvaluations: {}, reproducibilityAudits: {}, falsificationReports: {}, redTeamReports: {}, entailmentAudits: {}, privacyAudits: {}, pitfallLedger: null, selectedMicroTemplate: {}, microExperimentDrafts: {}, selectedSketchTemplate: {}, sketchDrafts: {}, leanSketchBusy: false, statusLoading: false, opening: 0, mutating: false, generating: false, literatureBusy: false, experimentBusy: false, experimentLoading: false, experimentWorkspaces: {}, experimentDrafts: {}, readingDrafts: {}, answerDrafts: {}, materialDrafts: {}, literatureDrafts: {}, reasonDrafts: {}, library: null, libraryLoading: false, validationMode: "numeric", theoryWorkspaces: {}, theoryWorkspaceRevisions: {}, theoryDrafts: {}, theoryLoading: {}, theoryErrors: {}, theoryBusy: false };
   const activeKey = "yanzheng.activeProject";
   const draftKey = "yanzheng.intakeDraft";
   const theoryReviewDrafts = {};
@@ -9,6 +9,7 @@
   const referenceDrafts = {};
   const projectFilters = { query: "", stage: "all" };
   const backupFeedback = { message: "", isError: false };
+  const validationViews = Object.create(null);
   const documentViews = {};
   const documentDraftBackups = {};
   const leanUI = window.YanzhengLean?.create({ api, date, onChange: patchLeanWorkspace });
@@ -106,11 +107,25 @@
     }
     return body;
   }
+  function startReasoningHud(label) {
+    const hud = $("#reasoning-telemetry-hud");
+    if (!hud || !/(判断|比较|处理|推演|修订|红方)/.test(String(label || ""))) return () => {};
+    const started = Date.now();
+    hud.innerHTML = `<div class="telemetry-hud-top"><span class="telemetry-live-badge"><span class="spinner" aria-hidden="true"></span>${escape(label)}</span><span class="telemetry-clock" aria-hidden="true"></span></div>`;
+    const clock = hud.querySelector(".telemetry-clock");
+    const paint = () => { if (clock) clock.textContent = `等待服务返回 · ${Math.floor((Date.now() - started) / 1000)} 秒`; };
+    hud.hidden = false;
+    paint();
+    const timer = setInterval(paint, 1000);
+    timer?.unref?.();
+    return () => { clearInterval(timer); hud.hidden = true; hud.innerHTML = ""; };
+  }
   function busy(button, label) {
     const previous = button.innerHTML;
     button.disabled = true;
     button.innerHTML = `<span class="spinner" aria-hidden="true"></span>${escape(label)}`;
-    return () => { if (button.isConnected) { button.disabled = false; button.innerHTML = previous; } };
+    const stopHud = startReasoningHud(label);
+    return () => { stopHud(); if (button.isConnected) { button.disabled = false; button.innerHTML = previous; } };
   }
   function activateValidationProject(project) {
     if (!project) { state.validationProjectId = null; return; }
@@ -128,11 +143,11 @@
     }
   }
   function setView(view, updateHash = true) {
-    if (!["explore", "projects", "records", "literature", "experiments", "library", "about"].includes(view)) view = "explore";
+    if (!["explore", "projects", "records", "literature", "experiments", "benchmark", "library", "about"].includes(view)) view = "explore";
     state.view = view;
     $$(".screen").forEach(screen => { screen.hidden = screen.id !== `screen-${view}`; });
     $$(".nav-item").forEach(button => { const active = button.dataset.view === view; button.classList.toggle("is-active", active); active ? button.setAttribute("aria-current", "page") : button.removeAttribute("aria-current"); });
-    $("#view-label").textContent = { explore: "方向探索", projects: "研究项目", records: "研究记录", literature: "文献工作台", experiments: "实验工作台", library: "案例与证据", about: "关于研证" }[view];
+    $("#view-label").textContent = { explore: "方向探索", projects: "研究项目", records: "研究记录", literature: "文献工作台", experiments: "实验工作台", benchmark: "实证评估", library: "案例与证据", about: "关于研证" }[view];
     $(".sidebar").classList.remove("is-open");
     $("#mobile-menu").setAttribute("aria-expanded", "false");
     $("#mobile-menu").setAttribute("aria-label", "展开导航");
@@ -142,6 +157,7 @@
     if (view === "records") renderRecords();
     if (view === "literature") renderLiterature();
     if (view === "experiments") loadExperiments();
+    if (view === "benchmark") loadBenchmark();
     if (view === "library") loadLibrary();
   }
   function refreshStats() {
@@ -161,21 +177,46 @@
     if (state.view === "experiments") renderExperiments();
   }
   function mapOf(project) { return project?.direction_map || {}; }
-  function isQwenMap(map) { return ["qwen", "qwen_skill_workflow"].includes(map.provenance?.generator); }
+  function activeProviderName() {
+    const model = state.status?.model;
+    if (model?.provider === "deepseek" || model?.active_provider === "deepseek") return "DeepSeek";
+    return model?.provider_label || "千问";
+  }
+  function activeServiceName() {
+    const model = state.status?.model;
+    if (model?.provider === "deepseek" || model?.active_provider === "deepseek") return "DeepSeek 官方接口";
+    return model?.service_label || "百炼";
+  }
+  function mapGeneratorLabel(map) {
+    const gen = map?.provenance?.generator;
+    if (["deepseek", "deepseek_skill_workflow"].includes(gen) || map?.provenance?.provider === "deepseek") return "DeepSeek";
+    if (["qwen", "qwen_skill_workflow"].includes(gen)) return "千问";
+    return null;
+  }
+  function isQwenMap(map) { return Boolean(mapGeneratorLabel(map)); }
   function modelStateLabel() {
     const model = state.status?.model;
-    if (!model?.configured) return "千问未配置";
-    if (model.state === "verified") return "千问最近调用成功";
-    if (model.state === "error") return "千问最近调用失败";
-    return "千问已配置 · 待验证";
+    const label = activeProviderName();
+    if (!model?.configured) {
+      if (model?.active_provider && model.active_provider !== "demo") return `${label}待完善配置`;
+      return "模型未配置 · 点击设置";
+    }
+    if (model.state === "verified") return `${label}最近调用成功`;
+    if (model.state === "error") return `${label}最近调用失败`;
+    return `${label}已配置 · 待验证`;
   }
   function syncMutationControls() {
     const locked = state.mutating || state.literatureBusy || state.experimentBusy || leanBusy();
+    const providerLabel = activeProviderName();
+    $$('[data-action="open-model-config"]').forEach(button => {
+      button.hidden = Boolean(state.status?.cloud_demo);
+      button.disabled = locked || state.modelConfigSaving;
+    });
     $$('[data-action="select"], [data-action="reopen"], [data-action="create-public-sample"], #answers-form button[type="submit"], .reading-note-form button[type="submit"], [data-sample]').forEach(button => { button.disabled = locked; });
     $$('[data-action="generate"], [data-action="advance"], [data-action="revise-from-literature"], #material-form button[type="submit"]').forEach(button => {
       button.disabled = locked || !state.status?.model?.configured;
       if (button.dataset.action === "revise-from-literature" && state.project?.stage === "topic_selected") button.disabled = true;
-      if (button.dataset.action === "generate" || button.dataset.action === "advance") button.innerHTML = state.generating ? '<span class="spinner" aria-hidden="true"></span>千问正在处理' : `${icon("sparkles")}${state.project?.workflow?.state === "failed" ? "重试这一步" : state.project?.workflow?.mode === "skill" ? "请千问判断下一步" : "使用模型辅助研究"}`;
+      if (button.dataset.action === "generate" || button.dataset.action === "advance") button.innerHTML = state.generating ? `<span class="spinner" aria-hidden="true"></span>${escape(providerLabel)}正在处理` : `${icon("sparkles")}${state.project?.workflow?.state === "failed" ? "重试这一步" : state.project?.workflow?.mode === "skill" ? `请 ${escape(providerLabel)} 判断下一步` : "使用模型辅助研究"}`;
     });
     const literatureButton = $('#literature-form button[type="submit"]');
     if (literatureButton) literatureButton.disabled = locked;
@@ -211,6 +252,157 @@
     $$('#experiment-project, #record-project, #literature-project').forEach(field => { field.disabled = locked; });
     $$('#idea-form input, #idea-form textarea, #idea-form select, #answers-form textarea, #material-form textarea, .reading-note-form input, .reading-note-form textarea, .reading-note-form select, #experiment-form input').forEach(field => { field.disabled = locked; });
   }
+  function selectConfigProviderTab(provider) {
+    const modal = $("#model-config-modal");
+    if (!modal) return;
+    const chosen = ["deepseek", "qwen", "demo"].includes(provider) ? provider : "deepseek";
+    const input = $("#model-provider-input", modal);
+    if (input) input.value = chosen;
+    $$(".provider-tab", modal).forEach(tab => {
+      const active = tab.dataset.provider === chosen;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    ["deepseek", "qwen", "demo"].forEach(id => {
+      const pane = $(`#config-pane-${id}`, modal);
+      if (pane) pane.hidden = id !== chosen;
+    });
+    const label = $("#save-model-config-label", modal);
+    if (label) label.textContent = chosen === "deepseek" ? "保存并启用 DeepSeek" : chosen === "qwen" ? "保存并启用通义千问" : "切换为本地演示模式";
+    const clearBtn = $("#clear-provider-key-btn", modal);
+    if (clearBtn) {
+      const hasKey = Boolean(state.modelConfig?.providers?.[chosen]?.has_key);
+      clearBtn.hidden = chosen === "demo" || !hasKey;
+    }
+    message($("#model-config-message"), "");
+  }
+  function syncModelConfigModalUI() {
+    const modal = $("#model-config-modal");
+    if (!modal) return;
+    const cfg = state.modelConfig || {};
+    const ds = cfg.providers?.deepseek || {};
+    const qw = cfg.providers?.qwen || {};
+    const dsModel = $("#deepseek-model", modal);
+    if (dsModel && ds.model) {
+      if (!$(`option[value="${CSS.escape ? CSS.escape(ds.model) : ds.model}"]`, dsModel)) {
+        const opt = document.createElement("option");
+        opt.value = ds.model; opt.textContent = ds.model;
+        dsModel.appendChild(opt);
+      }
+      dsModel.value = ds.model;
+    }
+    const qwModel = $("#qwen-model", modal);
+    if (qwModel && qw.model) {
+      if (!Array.from(qwModel.options).some(o => o.value === qw.model)) {
+        const opt = document.createElement("option");
+        opt.value = qw.model; opt.textContent = qw.model;
+        qwModel.appendChild(opt);
+      }
+      qwModel.value = qw.model;
+    }
+    const dsBadge = $("#deepseek-key-badge", modal), dsKey = $("#deepseek-api-key", modal);
+    if (dsBadge) {
+      dsBadge.textContent = ds.has_key ? "本机已保存密钥" : "待填写密钥";
+      dsBadge.classList.toggle("is-saved", Boolean(ds.has_key));
+    }
+    if (dsKey) {
+      dsKey.value = "";
+      dsKey.type = "password";
+      dsKey.placeholder = ds.has_key ? "已在本机保存密钥（留空则保持不变，输入新密钥可覆盖）" : "粘贴 DeepSeek API Key（例如 sk-...）";
+    }
+    const qwBadge = $("#qwen-key-badge", modal), qwKey = $("#qwen-api-key", modal), qwUrl = $("#qwen-base-url", modal);
+    if (qwBadge) {
+      qwBadge.textContent = qw.has_key ? "本机已保存密钥" : "待填写密钥";
+      qwBadge.classList.toggle("is-saved", Boolean(qw.has_key));
+    }
+    if (qwKey) {
+      qwKey.value = "";
+      qwKey.type = "password";
+      qwKey.placeholder = qw.has_key ? "已在本机保存密钥（留空则保持不变，输入新密钥可覆盖）" : "粘贴阿里云百炼 API Key（sk-...）";
+    }
+    if (qwUrl) {
+      qwUrl.value = "";
+      qwUrl.placeholder = qw.has_base_url ? "已保存百炼官方兼容地址（留空则保持不变）" : "https://dashscope.aliyuncs.com/compatible-mode/v1";
+    }
+    $$('[data-action="toggle-key-visibility"]', modal).forEach(btn => { btn.textContent = "显示"; });
+    const preferred = cfg.active_provider && cfg.active_provider !== "demo" ? cfg.active_provider : "deepseek";
+    selectConfigProviderTab(preferred);
+  }
+  async function openModelConfigModal() {
+    if (state.status?.cloud_demo) return;
+    const modal = $("#model-config-modal");
+    if (!modal) return;
+    $$(".mode-info").forEach(element => { element.open = false; });
+    modal.hidden = false;
+    message($("#model-config-message"), "");
+    try {
+      state.modelConfig = await api("/api/model/config");
+    } catch (error) {
+      message($("#model-config-message"), error.message);
+    }
+    syncModelConfigModalUI();
+    const activePane = $("#model-provider-input", modal)?.value || "deepseek";
+    const firstInput = activePane === "deepseek" ? $("#deepseek-api-key", modal) : activePane === "qwen" ? $("#qwen-api-key", modal) : $("#save-model-config-btn", modal);
+    firstInput?.focus();
+  }
+  function closeModelConfigModal() {
+    const modal = $("#model-config-modal");
+    if (!modal) return;
+    ["#deepseek-api-key", "#qwen-api-key"].forEach(sel => {
+      const el = $(sel, modal);
+      if (el) { el.value = ""; el.type = "password"; }
+    });
+    modal.hidden = true;
+    message($("#model-config-message"), "");
+  }
+  async function submitModelConfig(clearKey = false) {
+    const modal = $("#model-config-modal");
+    if (!modal || state.modelConfigSaving) return;
+    const provider = $("#model-provider-input", modal)?.value || "deepseek";
+    const payload = { provider, api_key: "", model: "", base_url: "", clear_api_key: Boolean(clearKey) };
+    if (provider === "deepseek") {
+      payload.model = $("#deepseek-model", modal)?.value || "deepseek-chat";
+      payload.base_url = ($("#deepseek-base-url", modal)?.value || "https://api.deepseek.com").trim();
+      payload.api_key = ($("#deepseek-api-key", modal)?.value || "").trim();
+    } else if (provider === "qwen") {
+      payload.model = $("#qwen-model", modal)?.value || "qwen-plus";
+      payload.base_url = ($("#qwen-base-url", modal)?.value || "").trim();
+      payload.api_key = ($("#qwen-api-key", modal)?.value || "").trim();
+    }
+    if (clearKey) {
+      payload.api_key = "";
+      if (provider !== "demo") payload.provider = "demo";
+    }
+    state.modelConfigSaving = true;
+    const submitBtn = $("#save-model-config-btn", modal);
+    const done = submitBtn ? busy(submitBtn, "正在保存配置") : () => {};
+    message($("#model-config-message"), "");
+    syncMutationControls();
+    try {
+      const targetPayload = clearKey
+        ? { provider: "demo", api_key: "", model: "", base_url: "", clear_api_key: true }
+        : payload;
+      const result = await api("/api/model/config", { method: "POST", body: JSON.stringify(targetPayload) });
+      ["#deepseek-api-key", "#qwen-api-key"].forEach(sel => { const el = $(sel, modal); if (el) { el.value = ""; el.type = "password"; } });
+      state.modelConfig = result.config || state.modelConfig;
+      state.status = result.status || await api("/api/status");
+      if (state.status?.model?.configured) {
+        const field = $("#planning-mode");
+        if (field) { delete field.dataset.chosen; field.value = "skill"; }
+      }
+      renderCapabilities();
+      if (state.project) renderProject();
+      syncMutationControls();
+      closeModelConfigModal();
+      toast(clearKey ? "已清除本机保存的模型密钥，并切换回本地演示模式。" : state.status?.model?.configured ? `已启用 ${activeProviderName()}（${state.status.model.model}），密钥已安全保存在本机。` : "已切换为本地规则演示模式。");
+    } catch (error) {
+      message($("#model-config-message"), error.message);
+    } finally {
+      state.modelConfigSaving = false;
+      done();
+      syncMutationControls();
+    }
+  }
   async function refreshModelStatus(button) {
     if (state.statusLoading) return;
     state.statusLoading = true;
@@ -234,7 +426,8 @@
   }
   function empty(symbol, title, description, button = true) { return `<div class="empty-state"><span class="empty-symbol">${icon(symbol)}</span><h2>${escape(title)}</h2><p>${escape(description)}</p>${button ? `<button type="button" class="button button-primary" data-action="new">开始一个研究 ${icon("arrow-right")}</button>` : ""}</div>`; }
   function projectHeader(project) {
-    const origin = list(mapOf(project).topics).length ? `<span class="project-origin">${isQwenMap(mapOf(project)) ? "千问生成候选" : "本地模板候选"}</span>` : "";
+    const genLabel = mapGeneratorLabel(mapOf(project));
+    const origin = list(mapOf(project).topics).length ? `<span class="project-origin">${genLabel ? `${escape(genLabel)}生成候选` : "本地模板候选"}</span>` : "";
     const stage = project.stage || mapOf(project).stage;
     return `<div class="project-context"><div><span class="section-kicker">YOUR CURRENT RESEARCH</span><h2>${escape(project.title || project.initial_idea || mapOf(project).initial_idea)}</h2><div class="project-meta">${stagePill(stage)}${origin}<span>${escape(date(project.updated_at, true))} 更新</span></div>${project.backup_restore ? '<p class="restored-project-note">从备份恢复 · 历史为导入声明，未在本机重新核验；原行动计划已暂停。</p>' : ""}</div><button class="text-button" data-action="new" type="button">新建研究 ${icon("plus")}</button></div>`;
   }
@@ -341,6 +534,42 @@
     }).join("")}</div><div class="trajectory-final"><span>最终选择</span><strong>${escape(selected?.title || "选题记录待恢复")}</strong><p>${escape(reason)}</p></div>` : `<p class="trajectory-guidance">${escape(current === 0 ? "先澄清研究问题，候选生成后会保留比较依据。" : "全部候选、推荐理由和最终选择会在此形成可追溯轨迹。")}</p>`;
     return `<section class="panel decision-trajectory" aria-labelledby="decision-trajectory-title"><div class="trajectory-head"><div><span class="section-kicker">DECISION TRAIL</span><h2 id="decision-trajectory-title">研究决策轨迹</h2></div><span class="trajectory-caption">只记录研究过程，不证明结论成立</span></div><ol class="trajectory-steps">${steps.map((entry, index) => `<li class="${index === current ? "is-current" : index < current ? "is-done" : ""}" ${index === current ? 'aria-current="step"' : ""}><span>${index + 1}</span><div><strong>${escape(entry[1])}</strong><small>${escape(entry[2])}</small></div></li>`).join("")}</ol>${candidates}</section>`;
   }
+  function renderValidationPanel(project) {
+    return project && typeof window.YanzhengValidation?.render === "function"
+      ? window.YanzhengValidation.render(project.validation_report, { projectId: project.id, ...validationViews[project.id] }) : "";
+  }
+  function patchValidationPanels(project, focusIndex = -1) {
+    const panels = $$(".model-validation-panel").filter(panel => panel.dataset.projectId === project.id);
+    const expanded = panels.map(panel => panel.open);
+    panels.forEach(panel => { panel.outerHTML = renderValidationPanel(project); });
+    $$(".model-validation-panel").filter(panel => panel.dataset.projectId === project.id).forEach((panel, index) => {
+      panel.open = expanded[index] === true;
+      const button = $('[data-action="validation-refresh"]', panel);
+      if (index === focusIndex && button && !button.disabled) button.focus({ preventScroll: true });
+    });
+  }
+  async function refreshValidationReport(button) {
+    const project = state.project;
+    if (!project || button.dataset.projectId !== project.id || validationViews[project.id]?.refreshing) return;
+    const projectId = project.id, token = state.opening, revision = project.updated_at;
+    const panels = $$(".model-validation-panel").filter(panel => panel.dataset.projectId === projectId);
+    const focusIndex = panels.indexOf(button.closest(".model-validation-panel"));
+    validationViews[projectId] = { refreshing: true, message: "正在重新计算已保存记录，不执行模型或 Lean。", stale: validationViews[projectId]?.stale === true };
+    patchValidationPanels(project);
+    try {
+      const report = await api(`/api/projects/${encodeURIComponent(projectId)}/validation`);
+      if (token !== state.opening || state.project?.id !== projectId) return;
+      if (report?.schema_version !== "model-validation-pipeline-v1" || report.project_id !== projectId || !Array.isArray(report.lanes)) throw new Error("返回的验证报告与当前项目不一致，已保留上次记录。");
+      if (state.project.updated_at !== revision) throw new Error("读取期间研究记录已变化，请重新刷新；已有验证报告保留。");
+      state.project.validation_report = report;
+      validationViews[projectId] = { refreshing: false, stale: false, message: "验证记录已刷新，仅计算已保存事实；没有执行模型或 Lean。" };
+    } catch (error) {
+      if (token === state.opening && state.project?.id === projectId) validationViews[projectId] = { refreshing: false, stale: true, message: `刷新未完成，显示上次记录。${error.message}` };
+    } finally {
+      if (validationViews[projectId]) validationViews[projectId].refreshing = false;
+      if (token === state.opening && state.project?.id === projectId) patchValidationPanels(state.project, focusIndex);
+    }
+  }
   function renderProject() {
     const project = state.project;
     activateValidationProject(project);
@@ -351,7 +580,7 @@
     const map = mapOf(project);
     const stage = project.stage || map.stage;
     const hasPending = !!project.workflow?.pending_proposal;
-    let content = projectHeader(project) + renderResearchJourney(project) + renderBrief(project) + `<details class="journey-decision-detail"><summary>回看候选与选择轨迹</summary>${renderDecisionTrajectory(project)}</details>`;
+    let content = projectHeader(project) + renderResearchJourney(project) + renderValidationPanel(project) + renderBrief(project) + `<details class="journey-decision-detail"><summary>回看候选与选择轨迹</summary>${renderDecisionTrajectory(project)}</details>`;
     if (hasPending) {
       content += renderDirectionProposal(project);
     } else {
@@ -378,7 +607,7 @@
     const questions = list(map.questions);
     const skillMode = state.project?.workflow?.mode === "skill";
     const answers = { ...(state.project?.workflow?.pending_answers || {}), ...(state.answerDrafts[state.project?.id] || {}) };
-    if (!questions.length) return '<section class="panel clarification-panel"><h2>你的想法已保存。</h2><p class="panel-subtitle">请重试上方流程，或补充资料后再请千问判断下一步。</p></section>';
+    if (!questions.length) return `<section class="panel clarification-panel"><h2>你的想法已保存。</h2><p class="panel-subtitle">请重试上方流程，或补充资料后再请 ${escape(activeProviderName())} 判断下一步。</p></section>`;
     return `<section class="panel clarification-panel" aria-labelledby="clarify-title"><div class="panel-head"><div><span class="section-kicker">LET'S MAKE IT CLEAR</span><h2 id="clarify-title">先把问题问清楚。</h2></div><span class="panel-corner">?</span></div><p class="panel-subtitle">补充这 ${questions.length} 个问题，我们会判断是否已能形成候选。${skillMode ? "提交后会把简报与回答发送至百炼，消耗 API 额度。" : "本次采用本地演示规则，不调用模型。"}</p><form id="answers-form">${questions.map((question, index) => `<div class="question-field"><label for="answer-${index}"><span>${String(index + 1).padStart(2, "0")}</span>${escape(question.question)}</label><p>${escape(question.why_it_matters)}</p><textarea id="answer-${index}" name="${escape(question.id)}" required maxlength="2000" placeholder="说说你的情况；暂不确定也可以直接说明。">${escape(answers[question.id] || "")}</textarea></div>`).join("")}<div class="message" id="answers-message" role="alert" hidden></div><div class="form-actions"><span class="save-note">${icon("shield")}回答先保存，失败后可重试</span><button type="submit" class="button button-primary">${skillMode ? "提交回答并继续" : "整理演示候选"} ${icon("arrow-right")}</button></div></form></section>${map.next_action ? `<div class="next-action">${icon("compass")}<span>${escape(map.next_action)}</span></div>` : ""}`;
   }
   function renderDirectionProposal(project) {
@@ -515,18 +744,24 @@
     const recommendation = map.recommendation || {};
     const recommended = topics.find(topic => topic.id === recommendation.topic_id);
     const reason = state.reasonDrafts[state.project?.id] || "";
-    return `<div class="workflow-link"><div><strong>先核查文献，再决定方向。</strong><p>${isQwenMap(map) ? "当前候选由千问生成，内容与潜在切入点仍需人工审查。" : "当前候选由本地模板整理，可选择使用千问重新生成。"}公开题录检索可帮助你找到阅读入口。</p></div><button type="button" class="button button-secondary" data-action="literature">${icon("book")}先核查文献</button></div>${recommended ? `<div class="recommendation"><span>${icon("sparkles")}</span><div><strong>优先参考：${escape(recommended.title)}</strong><p>${escape(recommendation.reason)}</p><small>推荐供你比较，最终方向由你选择。</small></div></div>` : ""}<details class="panel selection-reason"><summary>记录你为什么选择一个方向 <span>选填</span>${icon("chevron")}</summary><label for="selection-reason">选择理由</label><textarea id="selection-reason" maxlength="1000" placeholder="例如：已有相关数据，首轮验证成本可控；仍需要核对……">${escape(reason)}</textarea><p>点击任一“选择这个方向”后，这段理由会和你的选择一起保存。最多 1000 字。</p></details><div class="direction-head"><h3>${topics.length} 个可以比较的方向</h3><span>${isQwenMap(map) ? "千问生成 · 待审查" : "本地模板 · 待审查"}</span></div>${topics.map((topic, index) => renderTopic(topic, index, map)).join("")}${map.next_action ? `<div class="next-action">${icon("compass")}<span>${escape(map.next_action)}</span></div>` : ""}${renderSources(map)}`;
+    const genLabel = mapGeneratorLabel(map);
+    const providerLabel = activeProviderName();
+    return `<div class="workflow-link"><div><strong>先核查文献，再决定方向。</strong><p>${genLabel ? `当前候选由 ${escape(genLabel)} 生成，内容与潜在切入点仍需人工审查。` : `当前候选由本地模板整理，可选择使用 ${escape(providerLabel)} 重新生成。`}公开题录检索可帮助你找到阅读入口。</p></div><button type="button" class="button button-secondary" data-action="literature">${icon("book")}先核查文献</button></div>${recommended ? `<div class="recommendation"><span>${icon("sparkles")}</span><div><strong>优先参考：${escape(recommended.title)}</strong><p>${escape(recommendation.reason)}</p><small>推荐供你比较，最终方向由你选择。</small></div></div>` : ""}<details class="panel selection-reason"><summary>记录你为什么选择一个方向 <span>选填</span>${icon("chevron")}</summary><label for="selection-reason">选择理由</label><textarea id="selection-reason" maxlength="1000" placeholder="例如：已有相关数据，首轮验证成本可控；仍需要核对……">${escape(reason)}</textarea><p>点击任一“选择这个方向”后，这段理由会和你的选择一起保存。最多 1000 字。</p></details><div class="direction-head"><h3>${topics.length} 个可以比较的方向</h3><span>${genLabel ? `${escape(genLabel)}生成 · 待审查` : "本地模板 · 待审查"}</span></div>${topics.map((topic, index) => renderTopic(topic, index, map)).join("")}${map.next_action ? `<div class="next-action">${icon("compass")}<span>${escape(map.next_action)}</span></div>` : ""}${renderSources(map)}`;
   }
   function renderGenerationPanel(map) {
     const model = state.status?.model || {};
+    const providerLabel = activeProviderName();
+    const serviceLabel = activeServiceName();
+    const genLabel = mapGeneratorLabel(map);
     const disabled = !model.configured || state.mutating || state.literatureBusy || state.experimentBusy || leanBusy();
     const workflow = state.project?.workflow || {};
     const failure = workflow.state === "failed" ? `<div class="message is-error workflow-failure" role="alert"><strong>这一步尚未完成，当前输入与已有候选已保留。</strong><p>${escape(typeof workflow.last_error === "string" ? workflow.last_error : workflow.last_error?.message || workflow.last_error?.summary || "模型调用或输出校验未完成，请重试。")}</p></div>` : "";
     const material = state.materialDrafts[state.project?.id] ?? (workflow.state === "failed" ? list(workflow.provided_materials).at(-1)?.content : "") ?? "";
     const configError = model.configuration_error ? `<p class="model-config-note">${escape(model.configuration_error)}</p>` : "";
-    const panel = `<section class="panel model-generation-panel" id="model-generation-panel" aria-labelledby="model-generation-title"><div class="model-generation-head"><div><span class="section-kicker">SKILL GUIDED WORKFLOW</span><h3 id="model-generation-title">按研究进展，判断下一步。</h3></div><span class="stage-pill ${model.state === "verified" ? "mint" : ""}">${escape(modelStateLabel())}</span></div>${failure}<p class="generation-origin">本项目当前候选：<strong>${list(map.topics).length ? (isQwenMap(map) ? "千问生成" : "本地模板") : "尚未生成"}</strong>。</p><p>点击后会把当前简报、澄清回答、补充材料、真实检索题录和用户确认的笔记/摘录发送至百炼（不会自动发送上传的整篇原文），发起一次模型请求并消耗 API 额度。Skill 规则决定继续澄清或返回候选，选题始终由你决定。</p>${configError}${!model.configured ? '<p class="model-config-note">先在本机运行 <code>Configure-Qwen.ps1</code> 配置 API Key，再刷新状态。密钥不填写在网页中。</p>' : `<p class="model-config-note">当前模型：${escape(model.model || "千问")}。${model.state === "error" ? "最近调用未成功，可先核对本机配置；已有候选仍保留。" : model.state === "verified" ? "配置已通过最近一次实际调用；每次生成均需手动发起。" : "已发现配置，尚未通过实际调用验证。"}</p>`}<div class="model-generation-actions"><button type="button" class="button button-primary" data-action="advance" ${disabled ? "disabled" : ""}>${state.generating ? '<span class="spinner" aria-hidden="true"></span>千问正在生成' : `${icon("sparkles")}用千问生成方向`}</button><button type="button" class="button button-secondary" data-action="refresh-model-status">刷新配置状态</button><span>刷新状态不会调用模型</span></div><details class="material-revision"><summary>补充资料后修订 ${icon("chevron")}</summary><form id="material-form"><label for="revision-material">补充背景、约束或阅读发现</label><textarea id="revision-material" name="material" required maxlength="6000" placeholder="例如：我已读到某篇论文的某节，发现原方案已有类似工作；希望把首轮验证改为……">${escape(material)}</textarea><p>资料会保存到项目。提交时连同当前简报、题录和已确认的阅读摘录发给百炼，消耗 API 额度。</p><button type="submit" class="button button-secondary" ${disabled ? "disabled" : ""}>保存资料并请千问修订</button></form></details></section>`;
+    const configAction = !state.status?.cloud_demo ? `<button type="button" class="button button-secondary" data-action="open-model-config">${icon("cpu")}${model.configured ? "切换模型 / 更新密钥" : "配置 DeepSeek / API Key"}</button>` : "";
+    const panel = `<section class="panel model-generation-panel" id="model-generation-panel" aria-labelledby="model-generation-title"><div class="model-generation-head"><div><span class="section-kicker">SKILL GUIDED WORKFLOW</span><h3 id="model-generation-title">按研究进展，判断下一步。</h3></div><span class="stage-pill ${model.state === "verified" ? "mint" : ""}">${escape(modelStateLabel())}</span></div>${failure}<p class="generation-origin">本项目当前候选：<strong>${list(map.topics).length ? (genLabel ? `${escape(genLabel)}生成` : "本地模板") : "尚未生成"}</strong>。</p><p>点击后会把当前简报、澄清回答、补充材料、真实检索题录和用户确认的笔记/摘录发送至${escape(serviceLabel)}（不会自动发送上传的整篇原文），发起一次模型请求并消耗 API 额度。Skill 规则决定继续澄清或返回候选，选题始终由你决定。</p>${configError}${!model.configured ? '<p class="model-config-note">点击下方「配置 DeepSeek / API Key」即可在网页中直接填写密钥（仅保存在本机 <code>webapp/.env</code>，不向页面回显）。</p>' : `<p class="model-config-note">当前模型：${escape(providerLabel)} · <code>${escape(model.model || providerLabel)}</code>。${model.state === "error" ? "最近调用未成功，可核对 API Key 或模型配置；已有候选仍保留。" : model.state === "verified" ? "配置已通过最近一次实际调用；每次生成均需手动发起。" : "已保存本机配置，尚未通过实际调用验证。"}</p>`}<div class="model-generation-actions"><button type="button" class="button button-primary" data-action="advance" ${disabled ? "disabled" : ""}>${state.generating ? `<span class="spinner" aria-hidden="true"></span>${escape(providerLabel)}正在生成` : `${icon("sparkles")}用 ${escape(providerLabel)} 生成方向`}</button>${configAction}<button type="button" class="button button-secondary" data-action="refresh-model-status">刷新状态</button><span>刷新状态不会调用模型</span></div><details class="material-revision"><summary>补充资料后修订 ${icon("chevron")}</summary><form id="material-form"><label for="revision-material">补充背景、约束或阅读发现</label><textarea id="revision-material" name="material" required maxlength="6000" placeholder="例如：我已读到某篇论文的某节，发现原方案已有类似工作；希望把首轮验证改为……">${escape(material)}</textarea><p>资料会保存到项目。提交时连同当前简报、题录和已确认的阅读摘录发给${escape(serviceLabel)}，消耗 API 额度。</p><button type="submit" class="button button-secondary" ${disabled ? "disabled" : ""}>保存资料并请 ${escape(providerLabel)} 修订</button></form></details></section>`;
     return !model.configured && workflow.state !== "failed"
-      ? `<details class="panel model-gate"><summary class="model-disclosure"><span>${icon("sparkles")}<strong>AI 辅助</strong><small>千问未配置 · 查看说明</small></span>${icon("chevron")}</summary>${panel}</details>`
+      ? `<details class="panel model-gate"><summary class="model-disclosure"><span>${icon("sparkles")}<strong>AI 辅助（DeepSeek / 千问）</strong><small>点击展开并填写 API Key</small></span>${icon("chevron")}</summary>${panel}</details>`
       : panel;
   }
   function renderTopic(topic, index, map) {
@@ -539,7 +774,7 @@
     const topic = list(map.topics).find(item => item.id === map.selected_topic_id);
     if (!topic) return '<div class="message is-error">选题记录暂时无法读取，请重新打开此项目。</div>';
     const validation = topic.first_validation || {};
-    return `<section class="panel plan-panel"><div class="plan-selected-label">${icon("check")}你已选择方向 · 首轮计划草案</div><h2>${escape(topic.title)}</h2><p class="plan-question">${escape(topic.question)}</p><div class="plan-section"><h3>你的选择理由</h3><p>${escape(map.intake?.known?.selection_reason || "你未填写额外选择理由。")}</p><p class="selection-basis">选择依据已留在研究记录。</p></div><div class="plan-section"><h3>此方向的文献关联</h3>${renderEvidence(topic, map)}</div><div class="plan-section"><h3>首轮验证步骤</h3>${stringList(validation.steps, true)}</div><div class="plan-grid"><div class="plan-section"><h3>对照基线</h3><p>${escape(validation.baseline)}</p></div><div class="plan-section"><h3>判断方式</h3>${stringList(validation.metrics)}<p>${escape(validation.success_signal)}</p></div><div class="plan-section"><h3>需要准备</h3>${stringList(topic.resources)}</div><div class="plan-section"><h3>何时停下来</h3>${stringList(topic.stop_conditions)}</div></div><div class="plan-section"><h3>保留的风险与问题</h3>${stringList([...list(topic.risks), ...list(topic.open_questions)])}</div><div class="plan-warning">这是首轮研究计划草案。潜在贡献与文献支持仍需核实；新实验是否实际执行，以实验工作台中的独立运行记录为准。</div><div class="plan-actions"><button class="button button-primary" type="button" data-action="experiments">${icon("cpu")}进入实验工作台</button><button class="button button-secondary" type="button" data-action="download-plan">${icon("download")}导出计划草案</button><button class="button button-secondary" type="button" data-action="download-decision-package">${icon("download")}导出研究决策包</button><button class="button button-secondary" type="button" data-action="download-json">导出完整研究记录</button><button class="button button-secondary" type="button" data-action="literature">继续核查文献</button></div><div class="plan-review"><span>你的选择与依据已加入研究记录</span><button class="text-button" type="button" data-action="reopen">重新比较方向</button></div></section>${renderSources(map)}`;
+    return `<section class="panel plan-panel"><div class="plan-selected-label">${icon("check")}你已选择方向 · 首轮计划草案</div><h2>${escape(topic.title)}</h2><p class="plan-question">${escape(topic.question)}</p><div class="plan-section"><h3>你的选择理由</h3><p>${escape(map.intake?.known?.selection_reason || "你未填写额外选择理由。")}</p><p class="selection-basis">选择依据已留在研究记录。</p></div><div class="plan-section"><h3>此方向的文献关联</h3>${renderEvidence(topic, map)}</div><div class="plan-section"><h3>首轮验证步骤</h3>${stringList(validation.steps, true)}</div><div class="plan-grid"><div class="plan-section"><h3>对照基线</h3><p>${escape(validation.baseline)}</p></div><div class="plan-section"><h3>判断方式</h3>${stringList(validation.metrics)}<p>${escape(validation.success_signal)}</p></div><div class="plan-section"><h3>需要准备</h3>${stringList(topic.resources)}</div><div class="plan-section"><h3>何时停下来</h3>${stringList(topic.stop_conditions)}</div></div><div class="plan-section"><h3>保留的风险与问题</h3>${stringList([...list(topic.risks), ...list(topic.open_questions)])}</div><div class="plan-warning">这是首轮研究计划草案。潜在贡献与文献支持仍需核实；新实验是否实际执行，以实验工作台中的独立运行记录为准。</div><div class="plan-actions"><button class="button button-primary" type="button" data-action="experiments">${icon("cpu")}进入实验工作台</button><button class="button button-secondary" type="button" data-action="open-reproducibility-audit">${icon("shield")}NeurIPS / ICML 可复现性审计</button><button class="button button-secondary" type="button" data-action="download-decision-package-tex">${icon("download")}导出 LaTeX 立项包 (.tex)</button><button class="button button-secondary" type="button" data-action="download-reproducibility-tex">${icon("download")}导出 LaTeX 复现声明 (.tex)</button><button class="button button-secondary" type="button" data-action="download-plan">${icon("download")}导出计划草案</button><button class="button button-secondary" type="button" data-action="download-decision-package">${icon("download")}导出研究决策包 (.md)</button><button class="button button-secondary" type="button" data-action="download-json">导出完整研究记录</button><button class="button button-secondary" type="button" data-action="literature">继续核查文献</button></div><div class="plan-review"><span>你的选择与依据已加入研究记录</span><button class="text-button" type="button" data-action="reopen">重新比较方向</button></div></section>${renderSources(map)}`;
   }
   function renderReferenceImport(project) {
     let draft = referenceDrafts[project.id];
@@ -660,8 +895,61 @@
         <p class="document-reader-caution">${["missing", "snapshot_unknown"].includes(originalStatus) ? "这是保存的文字快照；原件缺失或可用性尚未确认，当前未重新提取。" : "以下是文件提取文字，公式、分栏与排版可能有误，关键引用请对照原件。"}文件与题录的对应关系由你确认。</p>
         <div class="document-navigation"><button type="button" class="button button-secondary button-small" data-action="document-prev" ${page.number === pages[0]?.number ? "disabled" : ""}>上一页</button><label>页码<select class="document-page-select" aria-label="选择原文页码">${pages.map(item => `<option value="${Number(item.number)}" ${item.number === page.number ? "selected" : ""}>第 ${Number(item.number)} 页</option>`).join("")}</select></label><button type="button" class="button button-secondary button-small" data-action="document-next" ${page.number === pages.at(-1)?.number ? "disabled" : ""}>下一页</button></div>
         <form class="document-search-form"><label><span class="sr-only">搜索保存的原文文字（区分大小写）</span><input name="query" type="search" maxlength="200" value="${escape(context.view.queryInput ?? context.view.query)}" placeholder="搜索原文文字（区分大小写）" required></label><button type="submit" class="button button-secondary button-small">查找下一处</button></form><p class="document-search-status" role="status">${escape(context.view.searchMessage || "可切换页码，或在保存的文字中查找词句。")}</p>
+        ${renderDocumentStructureDrawer(doc)}
         <pre class="document-page-text" tabindex="0" data-document-id="${escape(doc.id)}" data-page="${Number(page.number)}" aria-label="第 ${Number(page.number)} 页提取文字">${renderDocumentText(page.text, highlight)}</pre>
         <div class="document-excerpt-controls"><p>在本页选中文字，再放入草稿。键盘可先搜索，再用“选中高亮文字”建立选区。最多 4000 字符，不跨页。</p>${highlight ? '<button type="button" class="button button-secondary button-small" data-action="document-select-match">选中高亮文字</button>' : ""}<button type="button" class="button button-secondary" data-action="document-excerpt">将所选原文放入阅读草稿</button></div><p class="document-reader-message" role="status" hidden></p><details class="document-file-facts"><summary>文件与文字指纹</summary><p>文件 SHA256：<code>${escape(doc.file_sha256)}</code></p><p>本页文字 SHA256：<code>${escape(page.text_sha256)}</code></p><p>指纹绑定本次保存内容，不自动证明文件与出版原件一致。</p></details></section>` : ""}</section>`;
+  }
+  function extractClientDocumentBlocks(doc) {
+    const blocks = [];
+    const headerRules = [
+      ["theorem", "定理 Theorem", /^\s*(?:Theorem|THEOREM|定理)\s*[\dA-Za-z.]*/],
+      ["lemma", "引理/命题 Lemma", /^\s*(?:Lemma|Proposition|Corollary|LEMMA|PROPOSITION|引理|命题|推论)\s*[\dA-Za-z.]*/],
+      ["definition", "定义/假设 Definition", /^\s*(?:Definition|Assumption|Condition|Remark|定义|假设|条件|注记)\s*[\dA-Za-z.]*/],
+      ["algorithm", "算法 Algorithm", /^\s*(?:Algorithm|Procedure|算法|步骤)\s*[\dA-Za-z.]*/],
+    ];
+    const formulaRx = /(?:\|\|[^|]+\|\||\\(?:sigma|lambda|sum|frac|norm|sqrt|leq|geq)|[A-Za-z0-9_)\]]\s*(?:<=|>=|≈|≤|≥|=)\s*[A-Za-z0-9_(\\|]|\b(?:diag|rank|trace|svd|qr)\s*\()/i;
+    for (const pg of list(doc?.pages)) {
+      const pText = String(pg?.text || "");
+      const cps = Array.from(pText);
+      if (!cps.length) continue;
+      const rawLines = pText.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g) || [];
+      const linesMeta = [];
+      let cpOffset = 0;
+      for (const rl of rawLines) {
+        if (!rl) continue;
+        const cpLen = Array.from(rl).length;
+        const stripped = rl.replace(/[\r\n]+$/, "");
+        linesMeta.push([cpOffset, cpOffset + Array.from(stripped).length, stripped]);
+        cpOffset += cpLen;
+      }
+      for (let i = 0; i < linesMeta.length && blocks.length < 40; i++) {
+        const [sCp, eCp, lStr] = linesMeta[i];
+        const hit = headerRules.find(([, , rx]) => rx.test(lStr));
+        if (hit) {
+          let endIdx = eCp, j = i + 1;
+          while (j < linesMeta.length && j < i + 6) {
+            const [, nEnd, nStr] = linesMeta[j];
+            if (!nStr.trim() || headerRules.some(([, , rx]) => rx.test(nStr)) || nEnd - sCp > 600) break;
+            endIdx = nEnd; j++;
+          }
+          const quote = cps.slice(sCp, endIdx).join("");
+          if (quote.trim()) blocks.push({ kind: hit[0], label: hit[1], page: pg.number, start: sCp, end: endIdx, quote, page_sha256: pg.text_sha256 });
+          i = j - 1;
+          continue;
+        }
+        if (lStr.trim().length >= 8 && formulaRx.test(lStr)) {
+          const lead = Array.from(lStr).length - Array.from(lStr.trimStart()).length;
+          const fs = sCp + lead, quote = cps.slice(fs, eCp).join("");
+          if (quote.length >= 6 && quote.length <= 360) blocks.push({ kind: "formula", label: "关键公式 Equation", page: pg.number, start: fs, end: eCp, quote, page_sha256: pg.text_sha256 });
+        }
+      }
+    }
+    return blocks;
+  }
+  function renderDocumentStructureDrawer(doc) {
+    const blocks = extractClientDocumentBlocks(doc);
+    if (!blocks.length) return "";
+    return `<details class="document-structure-drawer"><summary><span>智能定理 / 引理 / 公式结构索引（自动识别 ${blocks.length} 处 · 支持一键精确字符区间锚定）</span>${icon("chevron")}</summary><div class="doc-blocks-grid">${blocks.map((b, idx) => `<div class="doc-block-chip"><div class="doc-block-top"><span class="repro-item-code">${escape(b.label)} · P${Number(b.page)} [${Number(b.start)}..${Number(b.end)}]</span><div class="doc-block-btns"><button type="button" class="text-button" data-action="doc-block-locate" data-block-idx="${idx}">定位高亮</button><button type="button" class="button button-secondary button-small" data-action="doc-block-anchor" data-block-idx="${idx}">填入锚点草稿</button></div></div><p class="doc-block-preview">${escape(b.quote.slice(0, 140))}${b.quote.length > 140 ? "…" : ""}</p></div>`).join("")}</div></details>`;
   }
   function updateDocumentView(reader, changes) {
     const project = state.project;
@@ -884,8 +1172,28 @@
     const input = (name, label, min, max) => `<label for="experiment-${name}">${label}<input type="number" id="experiment-${name}" name="${name}" required min="${min}" max="${max}" step="1" value="${escape(config[name])}"></label>`;
     const supportedForm = `<section class="panel experiment-config"><span class="section-kicker">A SMALL, REPRODUCIBLE EXPERIMENT</span><h2>随机低秩逼近 · 首轮验证</h2><p class="experiment-topic">你已选择：${escape(topic?.title || "研究方向")}</p><p class="experiment-disclosure">在本机运行固定 NumPy 程序，对 3 类合成矩阵比较过采样 p 与幂迭代 q，并与截断 SVD 基线对照。不会调用模型、上传数据或执行用户代码。单次运行上限约 20 秒。</p><form id="experiment-form"><div class="experiment-fields">${input("rows", "矩阵行数（40—240）", 40, 240)}${input("cols", "矩阵列数（20—160）", 20, 160)}${input("rank", "目标秩（2—32）", 2, 32)}${input("repeats", "每配置随机重复（1—5）", 1, 5)}<label for="experiment-p">过采样 p（最多 3 个）<input id="experiment-p" name="p_values" required value="${escape(Array.isArray(config.p_values) ? config.p_values.join(", ") : config.p_values || "")}" placeholder="4, 8, 16"></label><label for="experiment-q">幂迭代 q（0—2，最多 3 个）<input id="experiment-q" name="q_values" required value="${escape(Array.isArray(config.q_values) ? config.q_values.join(", ") : config.q_values || "")}" placeholder="0, 1"></label>${input("data_seed", "数据种子", 0, 2147483647)}</div><p class="experiment-config-note">目标秩必须小于行列数的较小值；p 不超过 min(64, 较小维度 − 目标秩)。固定数据种子用于复现，多个采样种子不算多个独立数据集。</p><div id="experiment-message" class="message" role="alert" hidden></div><button type="submit" class="button button-primary" ${state.experimentBusy ? "disabled" : ""}>${state.experimentBusy ? '<span class="spinner" aria-hidden="true"></span>本地实验正在运行' : `${icon("cpu")}运行首轮实验`}</button></form></section>`;
     const unsupported = `<section class="panel experiment-pending"><span class="section-kicker">EXPERIMENT PLAN</span><h2>${project.stage === "topic_selected" ? "这个课题的实验仍待实现。" : "先由你选择研究方向。"}</h2><p>${escape(workspace.reason || "当前方向不在固定实验支持范围内。")}</p>${topic ? `<h3>已选课题的首轮步骤</h3>${stringList(topic.first_validation?.steps, true)}` : ""}<p class="experiment-disclosure">当前可执行范围为随机低秩逼近的合成矩阵实验。其他课题保留各自计划，不会套用 SVD 或把计划显示为已运行。</p><button type="button" class="button button-secondary" data-action="return-research">返回研究方向</button></section>`;
-    target.innerHTML = toolbar + (workspace.supported ? supportedForm : unsupported) + `<div class="direction-head"><h3>${runs.length} 轮实际运行记录</h3><span>与历史示例档案分别保存</span></div>${runs.length ? [...runs].reverse().map(run => renderExperimentRun(run, project.id)).join("") : '<div class="empty-state small-empty"><h2>这个项目还没有运行实验。</h2><p>参数、真实结果、检查与失败状态会在运行后保存。</p></div>'}${runs.length ? `<div class="workflow-link experiment-revise"><div><strong>让实际结果影响下一轮问题。</strong><p>点击后将重新打开方向比较，把实验结果摘要、简报与研究资料发送至百炼，发起一次模型请求并消耗额度。先前选题与运行快照保留，修订后仍由你重新选择。</p></div><button type="button" class="button button-secondary" data-action="revise-from-experiments" ${state.status?.model?.configured ? "" : "disabled"}>依据结果修订方向</button></div>` : ""}`;
+    const microSuiteHtml = renderMicroExperimentSuite(project, workspace, topic);
+    target.innerHTML = toolbar + (workspace.supported ? supportedForm : unsupported) + microSuiteHtml + `<div class="direction-head"><h3>${runs.length} 轮实际运行记录</h3><span>与历史示例档案分别保存</span></div>${runs.length ? [...runs].reverse().map(run => renderExperimentRun(run, project.id)).join("") : '<div class="empty-state small-empty"><h2>这个项目还没有运行实验。</h2><p>参数、真实结果、检查与失败状态会在运行后保存。</p></div>'}${runs.length ? `<div class="workflow-link experiment-revise"><div><strong>让实际结果影响下一轮问题。</strong><p>点击后将重新打开方向比较，把实验结果摘要、简报与研究资料发送至${escape(activeServiceName())}，发起一次模型请求并消耗额度。先前选题与运行快照保留，修订后仍由你重新选择。</p></div><button type="button" class="button button-secondary" data-action="revise-from-experiments" ${state.status?.model?.configured ? "" : "disabled"}>依据结果修订方向</button></div>` : ""}`;
     syncMutationControls();
+  }
+  function renderMicroExperimentSuite(project, workspace, topic) {
+    if (!project || project.stage !== "topic_selected" || state.status?.cloud_demo) return "";
+    const meta = workspace?.micro_templates;
+    const templates = list(meta?.templates);
+    if (!templates.length) return "";
+    const activeTid = state.selectedMicroTemplate[project.id] || meta?.recommended_template || templates[0].id;
+    const spec = templates.find(t => t.id === activeTid) || templates[0];
+    const draft = (state.microExperimentDrafts[project.id] || {})[spec.id] || spec.defaults || {};
+    const numField = (name, label, min, max, val) => `<label>${label}<input type="number" name="${name}" required min="${min}" max="${max}" step="1" value="${escape(val)}"></label>`;
+    let fieldsHtml = "";
+    if (spec.id === "convex_opt") {
+      fieldsHtml = `${numField("dim", "问题维度 dim（20—120）", 20, 120, draft.dim ?? 60)}${numField("steps", "迭代步数 steps（20—200）", 20, 200, draft.steps ?? 80)}<label>病态条件数 κ（1—3 个整数）<input name="condition_numbers" required value="${escape(Array.isArray(draft.condition_numbers) ? draft.condition_numbers.join(", ") : draft.condition_numbers || "10, 50, 200")}"></label>${numField("repeats", "随机初值重复（1—5）", 1, 5, draft.repeats ?? 3)}${numField("data_seed", "数据种子", 0, 2147483647, draft.data_seed ?? 20261130)}`;
+    } else if (spec.id === "lora_rank") {
+      fieldsHtml = `${numField("d_model", "隐藏层维数 d（32—128）", 32, 128, draft.d_model ?? 64)}${numField("true_rank", "真实低秩增量 r*（2—16）", 2, 16, draft.true_rank ?? 6)}<label>测试 LoRA 秩列表（1—4 个整数）<input name="lora_ranks" required value="${escape(Array.isArray(draft.lora_ranks) ? draft.lora_ranks.join(", ") : draft.lora_ranks || "2, 6, 12, 24")}"></label>${numField("noise_std_pct", "训练观测噪声百分比（1—30%）", 1, 30, draft.noise_std_pct ?? 12)}${numField("repeats", "独立采样重复（1—5）", 1, 5, draft.repeats ?? 3)}${numField("data_seed", "数据种子", 0, 2147483647, draft.data_seed ?? 20261130)}`;
+    } else {
+      fieldsHtml = `${numField("n_samples", "核矩阵样本数 n（60—180）", 60, 180, draft.n_samples ?? 100)}<label>地标数列表 m（1—3 个整数）<input name="landmarks" required value="${escape(Array.isArray(draft.landmarks) ? draft.landmarks.join(", ") : draft.landmarks || "10, 20, 40")}"></label>${numField("rbf_gamma_tenths", "RBF 核宽度参数 10γ（1—20）", 1, 20, draft.rbf_gamma_tenths ?? 5)}${numField("repeats", "采样重复（1—5）", 1, 5, draft.repeats ?? 3)}${numField("data_seed", "数据种子", 0, 2147483647, draft.data_seed ?? 20261130)}`;
+    }
+    return `<section class="panel experiment-config micro-bench-panel"><div class="benchmark-section-head"><div><span class="section-kicker">DECLARATIVE MULTI-DOMAIN MICRO-BENCHMARKS · 隔离进程受控数值验证</span><h2>多领域科研微实验模板库（无需编写任意代码 · 覆盖优化 / LoRA 微调 / 核近似）</h2><p class="experiment-disclosure">针对已选课题「${escape(topic?.title || "")}」，选择下方标准数理微实验模板在本机隔离 Python 进程中运行带 <code>SHA-256</code> 数据指纹与不变量检验的对照实验。</p></div></div><div class="provider-tabs micro-template-tabs" role="tablist">${templates.map(t => `<button type="button" class="provider-tab ${t.id === spec.id ? "is-active" : ""}" data-action="select-micro-template" data-template-id="${escape(t.id)}"><div class="provider-tab-top"><strong>${escape(t.domain)}</strong>${t.recommended ? '<span class="provider-badge">智能适配</span>' : ""}</div><small>${escape(t.title)}</small></button>`).join("")}</div><p class="micro-template-summary">${escape(spec.summary)}</p><form id="micro-experiment-form" data-template-id="${escape(spec.id)}"><input type="hidden" name="template" value="${escape(spec.id)}"><div class="experiment-fields">${fieldsHtml}</div><div id="micro-experiment-message" class="message" role="alert" hidden></div><button type="submit" class="button button-primary" ${state.experimentBusy ? "disabled" : ""}>${state.experimentBusy ? '<span class="spinner" aria-hidden="true"></span>微实验运行中' : `${icon("cpu")}运行此微实验模板`}</button></form></section>`;
   }
   const theoryFields = { title: "命题标题", domain: "领域与定义域", statement: "当前命题", definitions: "定义与符号", assumptions: "假设与量词", target: "研究与审阅目标" };
   function blankTheoryCard() { return { title: "", domain: "", statement: "", definitions: [], assumptions: [], target: "" }; }
@@ -940,7 +1248,7 @@
     return `<details class="theory-evidence"><summary><span>${escape(note.title || "阅读笔记")}<small>${escape(note.year_or_version || "版本未记录")} · ${escape(note.locator || "位置未记录")}</small></span>${icon("chevron")}</summary><div><span class="theory-origin">${origin}</span>${binding ? `<p><strong>${relation}：</strong>${escape(binding.claim)}</p>` : ""}<p class="theory-quote">${escape(note.content)}</p>${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">查看原始出处 ↗</a>` : '<p>当前笔记未记录可用的原文链接。</p>'}<small>笔记 ID：${escape(note.note_id || note.id)}${note.content_sha256 ? ` · 内容指纹：${escape(note.content_sha256)}` : ""}</small></div></details>`;
   }
   function renderProofRoutes(routes, pending = false, archived = false) {
-    if (!list(routes).length) return `<div class="theory-empty"><strong>${pending ? "本次未提供证明路线。" : "尚未确认可继续推进的证明路线。"}</strong><p>保存命题、核对阅读资料后，可请千问提出路线；接受修订后会保留在这里。</p></div>`;
+    if (!list(routes).length) return `<div class="theory-empty"><strong>${pending ? "本次未提供证明路线。" : "尚未确认可继续推进的证明路线。"}</strong><p>保存命题、核对阅读资料后，可请 ${escape(activeProviderName())} 提出路线；接受修订后会保留在这里。</p></div>`;
     return list(routes).map((route, index) => `<article class="theory-route"><div class="theory-route-head"><span class="section-kicker">ROUTE ${String(index + 1).padStart(2, "0")}</span><span class="stage-pill">${archived ? "历史建议" : pending ? "待审阅建议" : "已采用的规划"} · 未形式核验</span></div><h3>${escape(route.title)}</h3><h4>证明步骤</h4>${stringList(route.steps, true)}<h4>待核查的证明义务</h4><p class="theory-notice">义务是审查清单；尚未核查不表示已发现数学错误。</p>${list(route.obligations).length ? `<ol class="theory-obligations">${list(route.obligations).map(lemma => `<li><span class="theory-lemma-id">${escape(lemma.id)}</span><p>${escape(lemma.statement)}</p><small>依赖：${list(lemma.depends_on).length ? list(lemma.depends_on).map(escape).join("、") : "无前置引理记录"} · 待核查 · 未形式核验</small></li>`).join("")}</ol>` : '<p>未列出独立引理。</p>'}<div class="theory-gaps"><h4>已发现的缺口与待补证据</h4>${list(route.gaps).length ? stringList(route.gaps) : '<p>未识别额外数学缺口，仍待审阅。空列表不表示完成证明或形式核验。</p>'}</div>${list(route.evidence).length ? `<h4>路线关联的阅读依据</h4>${list(route.evidence).map(binding => renderTheoryEvidence(binding.snapshot || { note_id: binding.note_id }, binding)).join("")}` : '<p class="theory-notice">此路线尚未绑定阅读笔记，需补充核对。</p>'}</article>`).join("");
   }
   function renderTheoryVersions(workspace) {
@@ -949,7 +1257,7 @@
     return `<details class="panel theory-history"><summary>历史命题版本 <span>${versions.length} 个历史版本 · 当前 v${Number(workspace.card_version) || 0}</span>${icon("chevron")}</summary>${[...versions].reverse().map(version => `<article><strong>命题 v${Number(version.version) || 0}</strong><span>${escape(date(version.replaced_at || version.saved_at, true))}</span><details class="theory-revised-card"><summary>${escape(version.card?.title || "查看此版本完整命题")}${icon("chevron")}</summary><dl>${Object.entries(theoryFields).map(([key, label]) => `<div><dt>${label}</dt><dd>${escape(Array.isArray(version.card?.[key]) ? version.card[key].join("\n") : version.card?.[key] || "（空）")}</dd></div>`).join("")}</dl></details></article>`).join("")}</details>`;
   }
   function theoryProposalSource(item) {
-    return item.source === "curated_example" ? "人工整理的公开案例" : item.source === "model" ? "千问模型提议" : "来源未记录";
+    return item.source === "curated_example" ? "人工整理的公开案例" : item.source === "model" ? `${activeProviderName()}模型提议` : "来源未记录";
   }
   function theoryProposalVersion(item, project) {
     if (item.source === "curated_example") return "不适用（人工整理）";
@@ -1233,7 +1541,7 @@
     const diffValue = value => Array.isArray(value) ? value.join("\n") : value || "（空）";
     const reviewEditor = pending ? `<label class="theory-review-editor" for="theory-review-reason">审阅备注（可选）<textarea id="theory-review-reason" maxlength="2000" rows="3" data-project-id="${escape(project.id)}" data-proposal-id="${escape(pending.id)}" placeholder="例如：第 2 个引理遗漏了定义域条件；请记录你拒绝本次建议的具体理由。">${escape(theoryReviewDrafts[`${project.id}:${pending.id}`] || "")}</textarea><small>拒绝时会随本次建议归档，最多 2000 字。</small></label>` : "";
     const proposal = pending ? `<section class="panel theory-proposal"><div class="theory-section-head"><div><span class="section-kicker">REVIEW BEFORE APPLYING</span><h2>待你确认的修订</h2></div><span class="stage-pill purple">${pending.source === "curated_example" ? "公开案例预置" : "千问建议"} · 尚未应用</span></div><p>${escape(pending.revision_reason)}</p>${renderTheoryProposalMetadata(pending, project)}<p class="theory-notice">基于命题 v${Number(pending.base_card_version) || 0}。${pending.source === "curated_example" ? "这是预置示例，并非本次调用千问生成。" : "模型建议需要审阅；接受后才更新项目命题。"}</p><div class="theory-diff">${list(pending.diff).map(change => `<section><h3>${escape(theoryFields[change.field] || change.field)}</h3><div><article><span>当前版本</span><p>${escape(diffValue(change.before))}</p></article><article><span>建议修订</span><p>${escape(diffValue(change.after))}</p></article></div></section>`).join("") || '<p>本次没有命题字段差异，可审阅证明路线与依据。</p>'}</div><details class="theory-revised-card"><summary>查看完整建议命题 ${icon("chevron")}</summary><dl>${Object.entries(theoryFields).map(([key, label]) => `<div><dt>${label}</dt><dd>${escape(diffValue(pending.revised_card?.[key]))}</dd></div>`).join("")}</dl></details><h3 class="theory-subtitle">建议的证明路线</h3>${renderProofRoutes(pending.proof_routes, true)}${list(pending.search_leads).length ? `<div class="theory-search-leads"><h3>后续检索线索 · 尚未执行查询</h3>${stringList(pending.search_leads)}</div>` : ""}${reviewEditor}<div class="theory-actions"><button type="button" class="button button-primary" data-action="theory-accept" data-proposal-id="${escape(pending.id)}" ${draft ? "disabled" : ""}>${icon("check")}接受修订与路线</button><button type="button" class="button button-secondary" data-action="theory-reject" data-proposal-id="${escape(pending.id)}">拒绝本次建议</button></div><p class="theory-notice">接受表示采用研究规划，不能标记定理已证明。${draft ? "本机还有未保存草稿；接受修订前请先保存或放弃草稿。" : ""}</p></section>` : "";
-    target.innerHTML = tabs + picker + `<section class="panel theory-card"><div class="theory-section-head"><div><span class="section-kicker">MATHEMATICAL PROBLEM CARD</span><h2>命题与假设卡</h2></div><span class="stage-pill">${version ? `项目已保存 v${version}` : "尚未保存命题"}</span></div><p class="theory-notice">先写清对象、定义域、量词和目标。命题草稿不会改变已选研究方向；模型修订始终等待你确认。</p>${stale ? `<div class="message is-error">项目命题已更新至 v${version}，本机草稿基于 v${Number(draft.baseVersion)}。请先复制需要保留的内容，再放弃旧草稿以载入最新命题；程序会拒绝旧版本覆盖。</div>` : ""}<form id="theory-card-form"><div class="theory-fields">${input("title")}${input("domain")}${input("statement", 4)}${input("definitions")}${input("assumptions")}${input("target")}</div><div class="theory-actions"><button type="submit" class="button button-primary">${icon("check")}保存命题卡</button>${draft ? '<button type="button" class="button button-secondary" data-action="theory-discard-draft">放弃本机草稿</button>' : ""}<span id="theory-draft-status">${draft ? "本机草稿已恢复 · 尚未保存到项目" : "修改会按项目保留在本机；点击保存后进入项目版本记录"}</span></div></form></section><section class="panel theory-research"><span class="section-kicker">EVIDENCE BEFORE REVISION</span><h2>依据阅读资料，提出下一步。</h2><p>先保存命题卡并检查下一轮材料。再点击请求，才将预览的命题、项目背景、适用反馈与阅读笔记发送至百炼，消耗 API 额度。不会自动检索新文献或接受建议。</p><details class="theory-reading-list"><summary>可用于本次建议的阅读笔记 <span>${notes.length} 条</span>${icon("chevron")}</summary><p>${escape(workspace.evidence_scope || "仅使用可定位的有效确认笔记；关联判断仍需审阅。")}${Number(workspace.omitted_note_count) > 0 ? ` 另有 ${Number(workspace.omitted_note_count)} 条较早笔记未纳入本次请求。` : ""}</p>${notes.length ? notes.map(note => renderTheoryEvidence(note)).join("") : '<p>尚无可引用的确认笔记。可先去文献工作台阅读、核对并记录位置；缺少依据时，建议应保留证据缺口。</p>'}</details>${renderTheoryFeedback(workspace)}${renderNextContext(project.id)}<div class="theory-actions"><button type="button" class="button button-secondary" data-action="theory-preview">检查下一轮材料</button><button type="button" class="button button-primary" data-action="theory-propose">${icon("sparkles")}请千问提出修订</button><button type="button" class="button button-secondary" data-action="literature">${icon("book")}查阅与记录文献</button></div><p class="theory-notice">${state.status?.model?.configured ? `当前模型：${escape(state.status.model.model || "千问")}。` : "千问未配置，可编辑保存并体验独立公开案例。"}证明路线是待核查规划；下方可单独运行固定 Lean 案例；它不核验这些自然语言证明路线。</p><div id="theory-message" class="message" role="alert" ${state.theoryErrors[project.id] || workspace.last_error ? "" : "hidden"}>${escape(state.theoryErrors[project.id] || workspace.last_error?.message || (typeof workspace.last_error === "string" ? workspace.last_error : ""))}</div></section>${renderTheoryFailures(workspace, project)}${renderChecking(workspace, project)}${proposal}<section class="panel theory-confirmed"><div class="theory-section-head"><div><span class="section-kicker">CONTINUE THE ARGUMENT</span><h2>已确认的证明规划</h2></div><span class="stage-pill">未形式核验</span></div>${renderProofRoutes(workspace.proof_routes)}<div class="theory-actions"><a class="button button-secondary" href="${exportBase}?format=md" download>${icon("download")}导出 Markdown</a><a class="button button-secondary" href="${exportBase}?format=json" download>导出完整 JSON</a></div><p class="theory-notice">导出项目已保存的命题、建议与状态；本机未保存草稿不在导出中。</p></section>${leanUI ? leanUI.render(project) : '<section class="panel lean-panel" id="lean-workspace"><h2>Lean 界面未加载</h2><p>请刷新页面；当前命题和理论记录不受影响。</p></section>'}${renderTheoryProposalHistory(workspace, project)}${renderTheoryVersions(workspace)}<section class="theory-example-block">${exampleButton}${exampleNote}</section>`;
+    target.innerHTML = tabs + picker + renderValidationPanel(project) + `<section class="panel theory-card"><div class="theory-section-head"><div><span class="section-kicker">MATHEMATICAL PROBLEM CARD</span><h2>命题与假设卡</h2></div><span class="stage-pill">${version ? `项目已保存 v${version}` : "尚未保存命题"}</span></div><p class="theory-notice">先写清对象、定义域、量词和目标。命题草稿不会改变已选研究方向；模型修订始终等待你确认。</p>${stale ? `<div class="message is-error">项目命题已更新至 v${version}，本机草稿基于 v${Number(draft.baseVersion)}。请先复制需要保留的内容，再放弃旧草稿以载入最新命题；程序会拒绝旧版本覆盖。</div>` : ""}<form id="theory-card-form"><div class="theory-fields">${input("title")}${input("domain")}${input("statement", 4)}${input("definitions")}${input("assumptions")}${input("target")}</div><div class="theory-actions"><button type="submit" class="button button-primary">${icon("check")}保存命题卡</button>${draft ? '<button type="button" class="button button-secondary" data-action="theory-discard-draft">放弃本机草稿</button>' : ""}<span id="theory-draft-status">${draft ? "本机草稿已恢复 · 尚未保存到项目" : "修改会按项目保留在本机；点击保存后进入项目版本记录"}</span></div></form></section><section class="panel theory-research"><span class="section-kicker">EVIDENCE BEFORE REVISION</span><h2>依据阅读资料，提出下一步。</h2><p>先保存命题卡并检查下一轮材料。再点击请求，才将预览的命题、项目背景、适用反馈与阅读笔记发送至百炼，消耗 API 额度。不会自动检索新文献或接受建议。</p><details class="theory-reading-list"><summary>可用于本次建议的阅读笔记 <span>${notes.length} 条</span>${icon("chevron")}</summary><p>${escape(workspace.evidence_scope || "仅使用可定位的有效确认笔记；关联判断仍需审阅。")}${Number(workspace.omitted_note_count) > 0 ? ` 另有 ${Number(workspace.omitted_note_count)} 条较早笔记未纳入本次请求。` : ""}</p>${notes.length ? notes.map(note => renderTheoryEvidence(note)).join("") : '<p>尚无可引用的确认笔记。可先去文献工作台阅读、核对并记录位置；缺少依据时，建议应保留证据缺口。</p>'}</details>${renderTheoryFeedback(workspace)}${renderNextContext(project.id)}<div class="theory-actions"><button type="button" class="button button-secondary" data-action="theory-preview">检查下一轮材料</button><button type="button" class="button button-primary" data-action="theory-propose">${icon("sparkles")}请千问提出修订</button><button type="button" class="button button-secondary" data-action="literature">${icon("book")}查阅与记录文献</button></div><p class="theory-notice">${state.status?.model?.configured ? `当前模型：${escape(state.status.model.model || "千问")}。` : "千问未配置，可编辑保存并体验独立公开案例。"}证明路线是待核查规划；下方可单独运行固定 Lean 案例；它不核验这些自然语言证明路线。</p><div id="theory-message" class="message" role="alert" ${state.theoryErrors[project.id] || workspace.last_error ? "" : "hidden"}>${escape(state.theoryErrors[project.id] || workspace.last_error?.message || (typeof workspace.last_error === "string" ? workspace.last_error : ""))}</div></section>${renderTheoryFailures(workspace, project)}${renderChecking(workspace, project)}${proposal}<section class="panel theory-confirmed"><div class="theory-section-head"><div><span class="section-kicker">CONTINUE THE ARGUMENT</span><h2>已确认的证明规划</h2></div><span class="stage-pill">未形式核验</span></div>${renderProofRoutes(workspace.proof_routes)}<div class="theory-actions"><a class="button button-secondary" href="${exportBase}?format=md" download>${icon("download")}导出 Markdown</a><a class="button button-secondary" href="${exportBase}?format=json" download>导出完整 JSON</a></div><p class="theory-notice">导出项目已保存的命题、建议与状态；本机未保存草稿不在导出中。</p></section>${leanUI ? leanUI.render(project) : '<section class="panel lean-panel" id="lean-workspace"><h2>Lean 界面未加载</h2><p>请刷新页面；当前命题和理论记录不受影响。</p></section>'}${renderLeanSketchStudio(project)}${renderTheoryProposalHistory(workspace, project)}${renderTheoryVersions(workspace)}<section class="theory-example-block">${exampleButton}${exampleNote}</section>`;
     syncMutationControls();
     const accept = $('[data-action="theory-accept"]'); if (accept && draft) accept.disabled = true;
   }
@@ -1247,7 +1555,7 @@
     if (action === "propose" && (!state.status?.model?.configured || theoryDraft(state.project.id) || !theoryContextPreviews[state.project.id] || theoryContextPreviews[state.project.id].blocked)) return;
     const projectId = state.project.id, token = state.opening, base = `/api/projects/${encodeURIComponent(projectId)}/theory`;
     state.mutating = true; state.theoryBusy = true;
-    const done = busy(button, action === "propose" ? "千问正在提出建议" : "正在保存"); syncMutationControls();
+    const done = busy(button, action === "propose" ? `${activeProviderName()}正在提出建议` : "正在保存"); syncMutationControls();
     delete state.theoryErrors[projectId];
     try {
       if (action === "save") {
@@ -1288,17 +1596,158 @@
     } catch (error) { if (token === state.opening) { toast(error.message, true); message($("#theory-message") || $("#global-message"), error.message); } }
     finally { state.mutating = false; done(); syncMutationControls(); }
   }
-  function renderExperimentRun(run, projectId) {
+  const leanSketchTemplates = [
+    { id: "pass_budget_compare", domain: "算子预算单调性", title: "随机子空间迭代 2q+2 访问开销严格不等式", defaults: { k: 16, p: 8, q_low: 0, q_high: 2, tactic: "omega" } },
+    { id: "grid_cardinality_check", domain: "实验网格防漏乘", title: "多维超参笛卡尔积 d1×d2×d3×repeats 精确恒等核验", defaults: { d1: 3, d2: 3, d3: 3, repeats: 3, claimed_total: 81, tactic: "decide" } },
+    { id: "error_budget_split", domain: "全称误差分解", title: "两阶段误差上界 ∀ total, total ≤ e1 + e2 → total ≤ tol", defaults: { stage1_bps: 120, stage2_bps: 80, target_tol_bps: 250, tactic: "omega" } },
+    { id: "lora_param_compression", domain: "LoRA 参数压缩界", title: "低秩分解参数量 (d_rows + d_cols)×r < d_rows×d_cols", defaults: { d_rows: 64, d_cols: 64, lora_r: 8, tactic: "decide" } },
+  ];
+  function renderLeanSketchStudio(project) {
+    if (!project || state.status?.cloud_demo) return "";
+    const activeTid = state.selectedSketchTemplate[project.id] || "pass_budget_compare";
+    const spec = leanSketchTemplates.find(t => t.id === activeTid) || leanSketchTemplates[0];
+    const draft = (state.sketchDrafts[project.id] || {})[spec.id] || spec.defaults;
+    const fNum = (name, label, min, max, val) => `<label>${label}<input type="number" name="${name}" required min="${min}" max="${max}" step="1" value="${escape(val)}"></label>`;
+    let fields = "";
+    let previewStmt = "";
+    if (spec.id === "pass_budget_compare") {
+      const k = Number(draft.k ?? 16), p = Number(draft.p ?? 8), ql = Number(draft.q_low ?? 0), qh = Number(draft.q_high ?? 2);
+      fields = `${fNum("k", "目标秩 k (1—512)", 1, 512, k)}${fNum("p", "过采样 p (0—256)", 0, 256, p)}${fNum("q_low", "较少幂迭代 q_low (0—12)", 0, 12, ql)}${fNum("q_high", "较多幂迭代 q_high (0—12)", 0, 12, qh)}`;
+      previewStmt = `(2 * ${ql} + 2 < 2 * ${qh} + 2) ∧ ((${k} + ${p}) * (2 * ${ql} + 2) < (${k} + ${p}) * (2 * ${qh} + 2))`;
+    } else if (spec.id === "grid_cardinality_check") {
+      const d1 = Number(draft.d1 ?? 3), d2 = Number(draft.d2 ?? 3), d3 = Number(draft.d3 ?? 3), r = Number(draft.repeats ?? 3), tot = Number(draft.claimed_total ?? 81);
+      fields = `${fNum("d1", "维度 1 取值数", 1, 50, d1)}${fNum("d2", "维度 2 取值数", 1, 50, d2)}${fNum("d3", "维度 3 取值数", 1, 50, d3)}${fNum("repeats", "重复次数 repeats", 1, 20, r)}${fNum("claimed_total", "待核验声称总运行数", 1, 500000, tot)}`;
+      previewStmt = `${d1} * ${d2} * ${d3} * ${r} = ${tot}`;
+    } else if (spec.id === "error_budget_split") {
+      const e1 = Number(draft.stage1_bps ?? 120), e2 = Number(draft.stage2_bps ?? 80), tol = Number(draft.target_tol_bps ?? 250);
+      fields = `${fNum("stage1_bps", "阶段一误差上界 e1 (bps)", 0, 100000, e1)}${fNum("stage2_bps", "阶段二误差上界 e2 (bps)", 0, 100000, e2)}${fNum("target_tol_bps", "总目标容忍上限 tol (bps)", 0, 200000, tol)}`;
+      previewStmt = `∀ (total : Nat), total ≤ ${e1} + ${e2} → total ≤ ${tol}`;
+    } else {
+      const dr = Number(draft.d_rows ?? 64), dc = Number(draft.d_cols ?? 64), lr = Number(draft.lora_r ?? 8);
+      fields = `${fNum("d_rows", "权重行数 d_rows (8—8192)", 8, 8192, dr)}${fNum("d_cols", "权重列数 d_cols (8—8192)", 8, 8192, dc)}${fNum("lora_r", "LoRA 秩 r (1—1024)", 1, 1024, lr)}`;
+      previewStmt = `(${dr} + ${dc}) * ${lr} < ${dr} * ${dc}`;
+    }
+    const tactic = draft.tactic || spec.defaults.tactic;
+    const sketchRuns = list(project.lean_sketch_runs);
+    return `<section class="panel lean-sketch-studio" id="lean-sketch-studio">
+      <div class="benchmark-section-head"><div><span class="section-kicker">CONTROLLED SKETCH-TO-TACTIC SYNTHESIS · 受控参数化形式合成</span><h2>自定义参数化引理 · Lean 4 参数化核验</h2><p class="theory-notice">填写整数参数。系统构造对应的形式命题，交给 Lean 检查命题或其否定，每次保留代码、耗时与审计结果。</p></div></div>
+      <div class="provider-tabs micro-template-tabs" role="tablist">${leanSketchTemplates.map(t => `<button type="button" class="provider-tab ${t.id === spec.id ? "is-active" : ""}" data-action="select-sketch-template" data-template-id="${escape(t.id)}"><div class="provider-tab-top"><strong>${escape(t.domain)}</strong></div><small>${escape(t.title)}</small></button>`).join("")}</div>
+      <form id="lean-sketch-form" data-template-id="${escape(spec.id)}">
+        <input type="hidden" name="template" value="${escape(spec.id)}">
+        <div class="experiment-fields">${fields}<label>白名单证明战术<select name="tactic"><option value="omega" ${tactic === "omega" ? "selected" : ""}>omega（线性整数算术自动决策）</option><option value="decide" ${spec.id === "error_budget_split" ? "disabled" : tactic === "decide" ? "selected" : ""}>decide（可判定命题内核规约）</option></select></label></div>
+        <pre class="latex-code-block">theorem VeritheoSketch.synthesized_obligation :\n    ${escape(previewStmt)} := by\n  ${escape(tactic)}</pre>
+        <div class="theory-actions"><button type="submit" class="button button-primary" ${state.leanSketchBusy ? "disabled" : ""}>${state.leanSketchBusy ? '<span class="spinner" aria-hidden="true"></span>Lean 4 内核核验中' : `${icon("shield")}提交 Lean 4.33.1 内核实时核验`}</button></div>
+      </form>
+      ${sketchRuns.length ? `<div class="repro-items-grid" style="margin-top:14px">${[...sketchRuns].reverse().slice(0, 6).map(r => `<article class="repro-item-card ${r.status === "passed" ? "is-yes" : "is-no"}"><div class="repro-item-head"><div><span class="repro-item-code">${escape(r.template_title)} · ${Number(r.duration_ms || 0).toFixed(0)} ms</span><strong><code>${escape(r.statement)}</code></strong></div><span class="validation-status ${r.status === "passed" ? "validation-status-passed" : "validation-status-failed"}">${r.status === "passed" ? "[PASSED] 内核证明通过" : r.status === "refuted" ? (r.checked_polarity === "negation" && r.trust?.passed ? "否定命题已证明" : "旧版未获得否定证明") : escape(r.status)}</span></div><p class="repro-item-evidence">公理闭包：<code>${escape(r.trust?.audit_completed ? list(r.trust.axioms).join(", ") || "未用公理" : "未完成审计")}</code> · 定理 SHA-256：<code>${escape(String(r.synthesized_sha256 || "").slice(0, 16))}...</code></p></article>`).join("")}</div>` : ""}
+    </section>`;
+  }
+  async function runLeanSketch(form) {
+    if (!state.project || state.leanSketchBusy || leanBusy()) return;
+    const raw = Object.fromEntries(new FormData(form));
+    const body = { template: String(raw.template || "pass_budget_compare"), tactic: String(raw.tactic || "omega") };
+    for (const [k, v] of Object.entries(raw)) {
+      if (k !== "template" && k !== "tactic") body[k] = Number(v);
+    }
+    const projectId = state.project.id;
+    state.sketchDrafts[projectId] = state.sketchDrafts[projectId] || {};
+    state.sketchDrafts[projectId][body.template] = raw;
+    state.leanSketchBusy = true;
+    const btn = $('button[type="submit"]', form);
+    const done = btn ? busy(btn, "Lean 4.33.1 内核正在验证") : () => {};
+    try {
+      const res = await api(`/api/projects/${encodeURIComponent(projectId)}/lean/sketch`, { method: "POST", body: JSON.stringify(body) });
+      if (state.project?.id === projectId) {
+        state.project.lean_sketch_runs = res.runs || [];
+        renderExperiments();
+      }
+      const st = res.sketch?.status;
+      toast(st === "passed" ? `Lean 4 内核盖章通过（耗时 ${Math.round(res.sketch.duration_ms)} ms，零 sorryAx）！` : st === "refuted" ? "Lean 4 内核已拦截证伪：所填参数不等式/计数不成立！" : `核验结束：${st}`, st !== "passed");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      state.leanSketchBusy = false;
+      done();
+    }
+  }
+  function renderMicroExperimentRun(run, projectId) {
     const number = value => Number.isFinite(value) ? Number(value).toPrecision(4) : "未记录";
     const range = value => value ? `${number(value.median)} [${number(value.min)}, ${number(value.max)}]` : "未记录";
     const succeeded = run.status === "success";
     const base = `/api/projects/${encodeURIComponent(projectId)}/experiments/${encodeURIComponent(run.id)}/export`;
     const metrics = run.metrics || {}, checks = run.checks || {};
-    return `<article class="panel experiment-run"><div class="search-run-head"><div><span class="section-kicker">FIXED LOCAL WORKER · ${escape(date(run.finished_at || run.created_at, true))}</span><h2>${escape(run.selected_topic_snapshot?.title || run.selected_topic_snapshot?.topic?.title || "随机低秩逼近实验")}</h2></div><span class="search-status ${succeeded ? "success" : "failed"}">${succeeded ? "实际运行完成" : "本轮运行失败"}</span></div>${run.attachment?.selected_topic_matches_current === false ? '<p class="experiment-association">此记录属于运行时的选题快照；当前课题可能已经修订。</p>' : ""}${!succeeded ? `<div class="message is-error"><strong>${escape(run.error?.message || "本轮未完成，请调整参数或稍后重试。")}</strong><p>失败记录已保存，不能据此形成实验结论。</p></div>` : ""}<div class="archive-stats">${[[metrics.matrix_count, "固定数据集"], [metrics.configuration_count, "参数配置"], [metrics.randomized_run_count, "随机运行"], [metrics.baseline_run_count, "基线运行"]].map(([value, label]) => `<div><strong>${Number(value) || 0}</strong><span>${label}</span></div>`).join("")}</div><p class="experiment-check ${checks.passed ? "is-passed" : ""}">${succeeded ? checks.passed ? "程序数值检查通过" : "程序检查未全部通过，请先核查原始数据" : "运行未完成"}${checks.all_numeric_data_finite === true ? " · 数值均有限" : ""}${Number.isInteger(checks.significantly_below_optimum_count) ? ` · 显著低于最优秩误差的异常数量：${checks.significantly_below_optimum_count}` : ""}</p>${list(run.datasets).map(dataset => `<section class="experiment-dataset"><h3>${escape(dataset.name || dataset.id)}</h3><p>尺寸 ${escape(list(dataset.shape).join(" × "))} · 目标秩 ${escape(dataset.target_rank)} · 基线相对 Frobenius 误差 ${number(dataset.baseline?.relative_error)} · 基线耗时中位数 ${number(dataset.baseline?.timing_ms?.median)} ms</p><div class="experiment-table-scroll" tabindex="0" role="region" aria-label="${escape(dataset.name || dataset.id)}配置结果"><table class="experiment-table"><thead><tr><th>p / q</th><th>采样宽度 / 矩阵遍历</th><th>相对误差</th><th>误差 / 基线</th><th>耗时 ms</th></tr></thead><tbody>${list(run.groups).filter(group => group.dataset_id === dataset.id).map(group => `<tr><td>${escape(group.p)} / ${escape(group.q)}</td><td>${escape(group.sample_width)} / ${escape(group.matrix_passes)}</td><td>${range(group.relative_error)}</td><td>${range(group.baseline_error_ratio)}</td><td>${range(group.timing_ms)}</td></tr>`).join("")}</tbody></table></div><p class="experiment-table-note">表内为采样重复的中位数 [最小值, 最大值]。耗时受环境和矩阵规模影响。</p><details class="record-limitations"><summary>数据指纹与构造 ${icon("chevron")}</summary><p class="matrix-fingerprint">SHA-256：${escape(dataset.matrix_sha256)}</p><pre>${escape(typeof dataset.construction === "string" ? dataset.construction : JSON.stringify(dataset.construction || {}, null, 2))}</pre></details></section>`).join("")}<details class="record-limitations"><summary>参数、检查与运行环境 ${icon("chevron")}</summary><pre>${escape(JSON.stringify({ config: run.config, checks: run.checks, environment: run.environment, provenance: run.provenance }, null, 2))}</pre></details><div class="archive-limitations"><h3>结论边界</h3>${stringList(run.limitations || ["仅限当前合成矩阵、参数和运行环境；不代表新算法、一般理论保证或普遍提速。"] )}</div><div class="experiment-downloads"><a class="button button-secondary button-small" href="${base}?format=json" download>${icon("download")}完整 JSON</a><a class="button button-secondary button-small" href="${base}?format=csv" download>逐次结果 CSV</a></div></article>`;
+    const groups = list(run.groups);
+    const primaryHeader = groups[0]?.primary_label || "主评价指标";
+    const secondaryHeader = groups[0]?.secondary_label || "辅助评价指标";
+    return `<article class="panel experiment-run"><div class="search-run-head"><div><span class="section-kicker">DECLARATIVE MICRO-BENCHMARK · ${escape(run.experiment_type)} · ${escape(date(run.finished_at || run.created_at, true))}</span><h2>${escape(run.template_title || run.selected_topic_snapshot?.title || "声明式数值微实验")}</h2></div><span class="search-status ${succeeded ? "success" : "failed"}">${succeeded ? "不变量核验通过" : "本轮运行失败"}</span></div>${!succeeded ? `<div class="message is-error"><strong>${escape(run.error?.message || "本轮未完成")}</strong></div>` : ""}<div class="archive-stats">${[[metrics.dataset_count ?? metrics.matrix_count, "受控算例"], [metrics.configuration_count, "对照配置"], [metrics.total_run_count ?? metrics.randomized_run_count, "总运行次数"], [checks.passed ? 1 : 0, "不变量通过"]].map(([value, label]) => `<div><strong>${Number(value) || 0}</strong><span>${label}</span></div>`).join("")}</div><div class="experiment-table-scroll" tabindex="0"><table class="experiment-table"><thead><tr><th>算例对象</th><th>方法 / 参数配置</th><th>${escape(primaryHeader)}</th><th>${escape(secondaryHeader)}</th><th>耗时 ms</th></tr></thead><tbody>${groups.map(g => `<tr><td>${escape(g.dataset_name || g.dataset_id)}</td><td>${escape(g.setting)}</td><td>${range(g.primary)}</td><td>${range(g.secondary)}</td><td>${range(g.time_ms)}</td></tr>`).join("")}</tbody></table></div>${list(run.datasets).map(ds => `<p class="experiment-table-note">数据指纹（${escape(ds.name || ds.id)}）：<code>SHA-256 ${escape(ds.matrix_sha256 || "未记录")}</code></p>`).join("")}<details class="record-limitations"><summary>方法学边界与导出原始数据 ${icon("chevron")}</summary>${stringList(run.limitations)}<div class="plan-actions"><a class="button button-secondary button-small" href="${base}?format=csv" download>${icon("download")}下载 CSV 明细</a><a class="button button-secondary button-small" href="${base}?format=json" download>${icon("download")}下载 JSON 契约</a></div></details></article>`;
+  }
+  function renderExperimentRun(run, projectId) {
+    if (run?.experiment_type && run.experiment_type !== "randomized_svd") return renderMicroExperimentRun(run, projectId);
+    const number = value => Number.isFinite(value) ? Number(value).toPrecision(4) : "未记录";
+    const range = value => value ? `${number(value.median)} [${number(value.min)}, ${number(value.max)}]` : "未记录";
+    const succeeded = run.status === "success";
+    const base = `/api/projects/${encodeURIComponent(projectId)}/experiments/${encodeURIComponent(run.id)}/export`;
+    const metrics = run.metrics || {}, checks = run.checks || {};
+    return `<article class="panel experiment-run"><div class="search-run-head"><div><span class="section-kicker">FIXED LOCAL WORKER · ${escape(date(run.finished_at || run.created_at, true))}</span><h2>${escape(run.selected_topic_snapshot?.title || run.selected_topic_snapshot?.topic?.title || "随机低秩逼近实验")}</h2>${checks.spectral_bound_checks ? `<p>本次逐行检验了 ${Number(checks.spectral_bound_checks)} 个投影—截断谱范数上界。CSV 保留两侧数值、正交误差和数值容差。</p>` : ""}</div><span class="search-status ${succeeded ? "success" : "failed"}">${succeeded ? "实际运行完成" : "本轮运行失败"}</span></div>${run.attachment?.selected_topic_matches_current === false ? '<p class="experiment-association">此记录属于运行时的选题快照；当前课题可能已经修订。</p>' : ""}${!succeeded ? `<div class="message is-error"><strong>${escape(run.error?.message || "本轮未完成，请调整参数或稍后重试。")}</strong><p>失败记录已保存，不能据此形成实验结论。</p></div>` : ""}<div class="archive-stats">${[[metrics.matrix_count, "固定数据集"], [metrics.configuration_count, "参数配置"], [metrics.randomized_run_count, "随机运行"], [metrics.baseline_run_count, "基线运行"]].map(([value, label]) => `<div><strong>${Number(value) || 0}</strong><span>${label}</span></div>`).join("")}</div><p class="experiment-check ${checks.passed ? "is-passed" : ""}">${succeeded ? checks.passed ? "程序数值检查通过" : "程序检查未全部通过，请先核查原始数据" : "运行未完成"}${checks.all_numeric_data_finite === true ? " · 数值均有限" : ""}${Number.isInteger(checks.significantly_below_optimum_count) ? ` · 显著低于最优秩误差的异常数量：${checks.significantly_below_optimum_count}` : ""}</p>${list(run.datasets).map(dataset => `<section class="experiment-dataset"><h3>${escape(dataset.name || dataset.id)}</h3><p>尺寸 ${escape(list(dataset.shape).join(" × "))} · 目标秩 ${escape(dataset.target_rank)} · 基线相对 Frobenius 误差 ${number(dataset.baseline?.relative_error)} · 基线耗时中位数 ${number(dataset.baseline?.timing_ms?.median)} ms</p><div class="experiment-table-scroll" tabindex="0" role="region" aria-label="${escape(dataset.name || dataset.id)}配置结果"><table class="experiment-table"><thead><tr><th>p / q</th><th>采样宽度 / 矩阵遍历</th><th>相对误差</th><th>误差 / 基线</th><th>耗时 ms</th></tr></thead><tbody>${list(run.groups).filter(group => group.dataset_id === dataset.id).map(group => `<tr><td>${escape(group.p)} / ${escape(group.q)}</td><td>${escape(group.sample_width)} / ${escape(group.matrix_passes)}</td><td>${range(group.relative_error)}</td><td>${range(group.baseline_error_ratio)}</td><td>${range(group.timing_ms)}</td></tr>`).join("")}</tbody></table></div><p class="experiment-table-note">表内为采样重复的中位数 [最小值, 最大值]。耗时受环境和矩阵规模影响。</p><details class="record-limitations"><summary>数据指纹与构造 ${icon("chevron")}</summary><p class="matrix-fingerprint">SHA-256：${escape(dataset.matrix_sha256)}</p><pre>${escape(typeof dataset.construction === "string" ? dataset.construction : JSON.stringify(dataset.construction || {}, null, 2))}</pre></details></section>`).join("")}<details class="record-limitations"><summary>参数、检查与运行环境 ${icon("chevron")}</summary><pre>${escape(JSON.stringify({ config: run.config, checks: run.checks, environment: run.environment, provenance: run.provenance }, null, 2))}</pre></details><div class="archive-limitations"><h3>结论边界</h3>${stringList(run.limitations || ["仅限当前合成矩阵、参数和运行环境；不代表新算法、一般理论保证或普遍提速。"] )}</div><div class="experiment-downloads"><a class="button button-secondary button-small" href="${base}?format=json" download>${icon("download")}完整 JSON</a><a class="button button-secondary button-small" href="${base}?format=csv" download>逐次结果 CSV</a></div></article>`;
   }
   function captureExperimentDraft() {
     const form = $("#experiment-form");
     if (form && state.project) state.experimentDrafts[state.project.id] = Object.fromEntries(new FormData(form));
+    const microForm = $("#micro-experiment-form");
+    if (microForm && state.project) {
+      const tid = microForm.dataset.templateId;
+      state.microExperimentDrafts[state.project.id] = state.microExperimentDrafts[state.project.id] || {};
+      state.microExperimentDrafts[state.project.id][tid] = Object.fromEntries(new FormData(microForm));
+    }
+  }
+  async function runMicroExperiment(form) {
+    if (!state.project || state.mutating || state.literatureBusy || state.experimentBusy || leanBusy()) return;
+    captureExperimentDraft();
+    const raw = Object.fromEntries(new FormData(form));
+    const parseInts = v => String(v || "").split(/[,，\s]+/).filter(Boolean).map(Number);
+    const tid = String(raw.template || "convex_opt");
+    const body = { template: tid, repeats: Number(raw.repeats), data_seed: Number(raw.data_seed) };
+    if (tid === "convex_opt") {
+      body.dim = Number(raw.dim);
+      body.steps = Number(raw.steps);
+      body.condition_numbers = parseInts(raw.condition_numbers);
+    } else if (tid === "lora_rank") {
+      body.d_model = Number(raw.d_model);
+      body.true_rank = Number(raw.true_rank);
+      body.lora_ranks = parseInts(raw.lora_ranks);
+      body.noise_std_pct = Number(raw.noise_std_pct);
+    } else {
+      body.n_samples = Number(raw.n_samples);
+      body.landmarks = parseInts(raw.landmarks);
+      body.rbf_gamma_tenths = Number(raw.rbf_gamma_tenths);
+    }
+    if (Object.values(body).flat().some(v => typeof v === "number" && !Number.isInteger(v))) {
+      message($("#micro-experiment-message"), "请填写合法整数参数，列表项之间用逗号分隔。");
+      return;
+    }
+    const projectId = state.project.id, token = state.opening;
+    state.experimentBusy = true;
+    syncMutationControls();
+    const submitBtn = $('button[type="submit"]', form);
+    const done = submitBtn ? busy(submitBtn, "隔离进程正在运行微实验") : () => {};
+    try {
+      const updated = await api(`/api/projects/${encodeURIComponent(projectId)}/micro-experiments`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      if (token === state.opening && state.project?.id === projectId) {
+        state.project = updated.project || updated;
+        delete state.experimentWorkspaces[projectId];
+        await loadExperiments(true);
+        toast("声明式微实验已完成并写入独立运行账本。");
+      }
+    } catch (error) {
+      if ($("#micro-experiment-message")) message($("#micro-experiment-message"), error.message);
+      toast(error.message, true);
+    } finally {
+      state.experimentBusy = false;
+      done();
+      syncMutationControls();
+    }
   }
   async function runExperiment(form) {
     if (!state.project || state.mutating || state.literatureBusy || state.experimentBusy || leanBusy()) return;
@@ -1330,7 +1779,7 @@
     if (!state.project || state.mutating || state.literatureBusy || state.experimentBusy || leanBusy() || !state.status?.model?.configured) return;
     const projectId = state.project.id, token = state.opening;
     state.mutating = true; state.generating = true; syncMutationControls();
-    const done = busy(button, "千问正在依据结果修订");
+    const done = busy(button, `${activeProviderName()}正在依据结果修订`);
     try {
       if (state.project.stage === "topic_selected") {
         const reopened = await api(`/api/projects/${encodeURIComponent(projectId)}/reopen`, { method: "POST" });
@@ -1346,6 +1795,415 @@
       try { const latest = await api(`/api/projects/${encodeURIComponent(projectId)}`); if (token === state.opening && state.project?.id === projectId) state.project = latest.project || latest; } catch { /* Keep the last saved project. */ }
       renderProject(); setView("explore"); message($("#global-message"), error.message); toast(error.message, true);
     } finally { state.mutating = false; state.generating = false; done(); syncMutationControls(); await refreshModelStatus(); }
+  }
+  async function loadBenchmark(force = false) {
+    const target = $("#benchmark-content");
+    if (!target) return;
+    if (state.benchmark && !force) { renderBenchmark(); return; }
+    if (state.benchmarkLoading) return;
+    state.benchmarkLoading = true;
+    target.innerHTML = `<div class="panel"><p>正在读取五阶验证流水线指标与真实科研任务评估基准……</p></div>`;
+    try {
+      state.benchmark = await api("/api/evaluation/benchmark");
+      const initPid = state.project?.id || state.projects[0]?.id;
+      await Promise.allSettled([
+        initPid && !state.projectEvaluations[initPid] ? api(`/api/projects/${encodeURIComponent(initPid)}/evaluation`).then(v => { state.projectEvaluations[initPid] = v; }) : Promise.resolve(),
+        initPid && !state.reproducibilityAudits[initPid] ? api(`/api/projects/${encodeURIComponent(initPid)}/reproducibility`).then(v => { state.reproducibilityAudits[initPid] = v; }) : Promise.resolve(),
+        initPid && !state.falsificationReports[initPid] ? api(`/api/projects/${encodeURIComponent(initPid)}/falsification`).then(v => { state.falsificationReports[initPid] = v; }) : Promise.resolve(),
+        initPid && !state.entailmentAudits[initPid] ? api(`/api/projects/${encodeURIComponent(initPid)}/entailment`).then(v => { state.entailmentAudits[initPid] = v; }) : Promise.resolve(),
+        initPid && !state.privacyAudits[initPid] ? api(`/api/projects/${encodeURIComponent(initPid)}/privacy-audit`).then(v => { state.privacyAudits[initPid] = v; }) : Promise.resolve(),
+        api(`/api/pitfalls${initPid ? `?project_id=${encodeURIComponent(initPid)}` : ""}`).then(v => { state.pitfallLedger = v; }),
+      ]);
+      renderBenchmark();
+    } catch (error) {
+      target.innerHTML = `<div class="panel"><p class="message is-error">${escape(error.message)}</p><button type="button" class="button button-secondary" data-action="reload-benchmark">重新加载评估中心</button></div>`;
+    } finally {
+      state.benchmarkLoading = false;
+    }
+  }
+  async function runProjectEvaluation(projectId, button) {
+    if (!projectId) return;
+    const done = button ? busy(button, "正在核查项目证据与验证记录") : () => {};
+    try {
+      const [ev, repro, falsif, entail, priv, pitfalls] = await Promise.all([
+        api(`/api/projects/${encodeURIComponent(projectId)}/evaluation`),
+        api(`/api/projects/${encodeURIComponent(projectId)}/reproducibility`),
+        api(`/api/projects/${encodeURIComponent(projectId)}/falsification`),
+        api(`/api/projects/${encodeURIComponent(projectId)}/entailment`),
+        api(`/api/projects/${encodeURIComponent(projectId)}/privacy-audit`),
+        api(`/api/pitfalls?project_id=${encodeURIComponent(projectId)}`),
+      ]);
+      state.projectEvaluations[projectId] = ev;
+      state.reproducibilityAudits[projectId] = repro;
+      state.falsificationReports[projectId] = falsif;
+      state.entailmentAudits[projectId] = entail;
+      state.privacyAudits[projectId] = priv;
+      if (!state.benchmarkProjectId || state.benchmarkProjectId === projectId) state.pitfallLedger = pitfalls;
+      if (state.view === "benchmark") renderBenchmark();
+      if (button) toast("已更新所选项目的证据、判断与可复现性检查。");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      done();
+    }
+  }
+  async function runRedTeamReview(projectId, useModel, button) {
+    if (!projectId) return;
+    const done = button ? busy(button, useModel ? `${activeProviderName()}红方审稿人正在构造证伪质询` : "正在运行本地符号红方质询") : () => {};
+    try {
+      const report = await api(`/api/projects/${encodeURIComponent(projectId)}/falsification/red-team`, {
+        method: "POST",
+        body: JSON.stringify({ use_model: Boolean(useModel) }),
+      });
+      state.redTeamReports[projectId] = report;
+      if (state.view === "benchmark") renderBenchmark();
+      toast(report.model_critique ? "红蓝双智能体对抗审稿质询已生成。" : "本地符号红方证伪质询已生成。");
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      done();
+    }
+  }
+  function renderFalsificationSection(projectId) {
+    const falsif = projectId ? state.falsificationReports[projectId] : null;
+    const redTeam = projectId ? state.redTeamReports[projectId] : null;
+    const probes = list(falsif?.probes);
+    const overclaims = list(falsif?.overclaim_warnings);
+    return `<section class="panel benchmark-falsification-panel" id="falsification-studio-panel">
+      <div class="benchmark-section-head">
+        <div>
+          <span class="section-kicker">FALSIFICATION-FIRST · RED-TEAM ADVERSARIAL REFEREE</span>
+          <h2>「反例优先」有限维证伪探针 & 红蓝双角色审稿博弈</h2>
+          <p>针对大模型的“迎合偏见（Sycophancy）”，主动构造带 <code>SHA-256</code> 指纹的有限维反例矩阵/函数探针，并支持一键发起红方审稿人边界质询。</p>
+        </div>
+        ${projectId ? `<div class="live-audit-controls">
+          <button type="button" class="button button-secondary button-small" data-action="run-red-team-local" data-project-id="${escape(projectId)}">生成本地符号红方质询</button>
+          <button type="button" class="button button-primary button-small" data-action="run-red-team-model" data-project-id="${escape(projectId)}" ${state.status?.model?.configured ? "" : "disabled"}>${icon("sparkles")}调用 ${escape(activeProviderName())} 红方审稿博弈</button>
+        </div>` : ""}
+      </div>
+      ${overclaims.length ? `<div class="pitfall-alert-box"><strong>迎合/绝对化断言预警（${overclaims.length} 处）：</strong><ul>${overclaims.map(o => `<li>命中「${escape(o.matched_phrase)}」—— ${escape(o.message)} <em>建议：${escape(o.remediation)}</em></li>`).join("")}</ul></div>` : ""}
+      ${probes.length ? `<div class="repro-items-grid">${probes.map(p => `<article class="repro-item-card ${p.relevance === "high" ? "is-no" : ""}">
+        <div class="repro-item-head">
+          <div><span class="repro-item-code">${escape(p.code)} · SHA-256 ${escape(String(p.witness_sha256 || "").slice(0, 12))}...</span><strong>${escape(p.title)}</strong></div>
+          <span class="validation-status ${p.relevance === "high" ? "validation-status-review" : "validation-status-passed"}">${p.relevance === "high" ? "当前课题高相关" : "基准反例参照"}</span>
+        </div>
+        <p class="repro-item-evidence"><strong>证伪目标：</strong>${escape(p.target_claim)}<br><strong>构造与实测：</strong>${escape(p.verdict)}</p>
+        <div class="repro-item-fix"><span>防御守卫：${escape(p.recommended_guard)}</span></div>
+      </article>`).join("")}</div>` : '<p class="benchmark-empty-note">选择项目后即可自动运行 4 组有限维数值反例探针（重奇异值旋转退化、2/L 步长爆炸、含噪秩膨胀过拟合、高相干均匀采样盲区）。</p>'}
+      ${redTeam ? `<div class="red-team-report-box">
+        <div class="repro-item-head"><strong>红方审稿人质询报告 · 针对「${escape(redTeam.focus_topic_title)}」</strong><span class="provider-badge">${redTeam.model_critique ? `混合红方 · ${escape(redTeam.model_critique.model)}` : "本地符号红方"}</span></div>
+        ${redTeam.model_critique ? `<div class="dual-axis-grid compact">
+          <div class="dual-axis-subcard"><h4>潜在致命漏洞假设</h4><p>${escape(redTeam.model_critique.fatal_flaw_hypothesis)}</p><h4>退化边界反例构造</h4><p>${escape(redTeam.model_critique.degenerate_counterexample)}</p></div>
+          <div class="dual-axis-subcard"><h4>算力/基线不对称风险</h4><p>${escape(redTeam.model_critique.unfair_baseline_risk)}</p><h4>建议收紧的前置条件</h4><p>${escape(redTeam.model_critique.tightened_assumption)}</p></div>
+        </div>` : ""}
+        <ul class="axis-check-list">${list(redTeam.challenges).map(c => `<li><div class="axis-check-top"><strong>[${escape(c.dimension)}]</strong><span class="validation-status validation-status-review">${escape(c.severity.toUpperCase())}</span></div><p>${escape(c.challenge)}</p><p class="repro-item-evidence">反证测试建议：${escape(c.counter_experiment)}</p></li>`).join("")}</ul>
+      </div>` : ""}
+    </section>`;
+  }
+  function renderPitfallLedgerSection() {
+    const ledger = state.pitfallLedger;
+    if (!ledger) return "";
+    const warnings = list(ledger.active_warnings);
+    const entries = list(ledger.entries);
+    return `<section class="panel benchmark-pitfall-panel" id="pitfall-ledger-panel">
+      <div class="benchmark-section-head">
+        <div>
+          <span class="section-kicker">NEGATIVE-RESULT & PITFALL LEDGER · 跨项目避坑知识资产库</span>
+          <h2>科研「负结果与失败路径」数字资产库（共沉淀 ${Number(ledger.total_entries) || 0} 条 · 工作区自动挖掘 ${Number(ledger.workspace_mined_count) || 0} 条）</h2>
+          <p>将工作区中被门禁拦截的幻觉输出、协议漏乘陷阱、未通过的 Lean 形式化尝试与研究者手动否决路线沉淀为可复用资产，在新课题立项时自动触发前瞻避坑预警。</p>
+        </div>
+      </div>
+      ${warnings.length ? `<div class="pitfall-alert-box"><strong>当前活跃项目避坑预警（命中 ${warnings.length} 条历史负结果经验）：</strong><ul>${warnings.map(w => `<li><strong>${escape(w.title)}</strong>（关联词：${escape(list(w.matched_keywords).join("、"))}）→ <em>规避方案：${escape(w.prevention)}</em></li>`).join("")}</ul></div>` : ""}
+      <div class="repro-items-grid">${entries.slice(0, 8).map(item => `<article class="repro-item-card">
+        <div class="repro-item-head">
+          <div><span class="repro-item-code">${escape(item.category_label)} · ${escape(item.witness_ref || "")}</span><strong>${escape(item.title)}</strong></div>
+          <span class="stage-pill">${item.origin === "workspace_project" ? "本机项目沉淀" : "经典基准陷阱"}</span>
+        </div>
+        <p class="repro-item-evidence"><strong>典型症状：</strong>${escape(item.symptom)}<br><strong>根因剖析：</strong>${escape(item.root_cause)}</p>
+        <div class="repro-item-fix"><span>避坑指南：${escape(item.prevention)}</span></div>
+      </article>`).join("")}</div>
+    </section>`;
+  }
+  function renderReproducibilityAuditCard(repro, projectId) {
+    if (!repro) return `<p class="benchmark-empty-note">选择上方研究项目并点击「运行项目检查」，即可生成对齐 NeurIPS / ICML Paper Checklist 的 10 项合规核查表与 LaTeX 复现声明。</p>`;
+    const counts = repro.counts || {};
+    const statusMap = {
+      yes: ["[YES] 已就绪", "passed"],
+      partial: ["[PARTIAL] 待补强", "review"],
+      no: ["[ACTION] 待补齐", "failed"],
+      na: ["[N/A] 不适用", "unknown"],
+    };
+    const jumpLabels = {
+      "experiments-theory": "前往理论与命题卡 ↗",
+      "lean-verify": "前往 Lean 4 形式核验 ↗",
+      "experiments-numeric": "前往数值对照实验 ↗",
+      "literature": "前往文献与原文锚定 ↗",
+      "explore": "前往方向与协议比较 ↗",
+      "records": "查看调用与研究记录 ↗",
+    };
+    return `
+      <div class="repro-summary-banner">
+        <div>
+          <span class="section-kicker">NEURIPS / ICML REPRODUCIBILITY CHECKLIST · 10 ITEMS</span>
+          <h3>${escape(repro.readiness_label || "可复现性清单审计")}</h3>
+          <p>按项目内置清单核查：完全就绪 <strong>${Number(counts.yes) || 0}</strong> 项 · 部分就绪 <strong>${Number(counts.partial) || 0}</strong> 项 · 待补齐 <strong>${Number(counts.no) || 0}</strong> 项</p>
+        </div>
+        <div class="repro-export-actions">
+          <a class="button button-primary button-small" href="/api/projects/${encodeURIComponent(projectId)}/reproducibility-export?format=tex" download>${icon("download")}下载 LaTeX 附录 (.tex)</a>
+          <a class="button button-secondary button-small" href="/api/projects/${encodeURIComponent(projectId)}/reproducibility-export?format=md" download>${icon("download")}下载自检报告 (.md)</a>
+          <button type="button" class="button button-secondary button-small" data-action="copy-repro-latex" data-project-id="${escape(projectId)}">复制 LaTeX 源码</button>
+        </div>
+      </div>
+      <div class="repro-pillar-row">
+        ${list(repro.pillars).map(p => {
+          const pct = p.total_count ? Math.round(((p.yes_count + p.partial_count * 0.5) / p.total_count) * 100) : 0;
+          return `<div class="repro-pillar-card">
+            <div class="repro-pillar-top"><strong>${escape(p.label)}</strong><span>${Number(p.yes_count)}/${Number(p.total_count)} YES</span></div>
+            <div class="repro-bar"><i style="width:${pct}%"></i></div>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="repro-items-grid">
+        ${list(repro.items).map(item => {
+          const [lbl, cls] = statusMap[item.status] || ["待核对", "unknown"];
+          return `<article class="repro-item-card is-${escape(item.status)}">
+            <div class="repro-item-head">
+              <div><span class="repro-item-code">${escape(item.id)} · ${escape(item.neurips_ref)}</span><strong>${escape(item.title)}</strong></div>
+              <span class="validation-status validation-status-${cls}">${escape(lbl)}</span>
+            </div>
+            <p class="repro-item-evidence">${escape(item.evidence)}</p>
+            ${item.status !== "yes" ? `<div class="repro-item-fix"><span>补齐建议：${escape(item.remediation)}</span><button type="button" class="text-button" data-action="repro-jump" data-jump="${escape(item.jump_action || "explore")}" data-project-id="${escape(projectId)}">${escape(jumpLabels[item.jump_action] || "前往处理 ↗")}</button></div>` : ""}
+          </article>`;
+        }).join("")}
+      </div>
+      <details class="record-limitations repro-latex-preview">
+        <summary>预览可直接粘贴至 Overleaf 论文附录的 LaTeX <code>\\section*{Reproducibility Statement}</code> 源码 ${icon("chevron")}</summary>
+        <pre class="latex-code-block"><code>${escape(repro.latex_statement || "")}</code></pre>
+      </details>
+    `;
+  }
+  async function warmupLeanEngine(button) {
+    if (state.leanWarming) return;
+    state.leanWarming = true;
+    const done = button ? busy(button, "正在预编译 Audit.olean 缓存") : () => {};
+    try {
+      const res = await api("/api/lean/warmup", { method: "POST", body: "{}" });
+      state.leanWarmupResult = res.warmup || null;
+      if (state.benchmark && state.leanWarmupResult?.available) {
+        state.benchmark.lean_environment.available = true;
+      }
+      if (state.view === "benchmark") renderBenchmark();
+      toast(state.leanWarmupResult?.available
+        ? `Lean 4.33.1 预热完成（耗时 ${Math.round(state.leanWarmupResult.duration_ms || 0)} ms，缓存命中：${state.leanWarmupResult.cache_hit ? "是" : "首次编译落盘"}）。`
+        : "当前环境暂无法完成 Lean 预热，请检查本机工具链。", !state.leanWarmupResult?.available);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      state.leanWarming = false;
+      done();
+    }
+  }
+  async function createBenchmarkTaskProject(taskId, button) {
+    if (!taskId || state.mutating) return;
+    state.mutating = true;
+    syncMutationControls();
+    const done = button ? busy(button, "正在载入科研基准项目") : () => {};
+    try {
+      const created = await api(`/api/evaluation/tasks/${encodeURIComponent(taskId)}/create`, { method: "POST", body: "{}" });
+      state.project = created.project || created;
+      state.benchmarkProjectId = state.project.id;
+      remember(state.project.id);
+      await refreshProjects(false);
+      state.projectEvaluations[state.project.id] = await api(`/api/projects/${encodeURIComponent(state.project.id)}/evaluation`);
+      state.reproducibilityAudits[state.project.id] = await api(`/api/projects/${encodeURIComponent(state.project.id)}/reproducibility`);
+      renderProject();
+      setView("explore");
+      toast(`已载入「${state.project.title}」，可直接展开模型验证链或进入实验与 Lean 核验。`);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      state.mutating = false;
+      done();
+      syncMutationControls();
+    }
+  }
+  function renderProjectDualAxisCard(evalReport) {
+    if (!evalReport) return `<p class="benchmark-empty-note">选择一个已保存的研究项目并点击「运行双维评估」，即可逐项核查证据可靠性与依证判断合理性。</p>`;
+    const ax1 = evalReport.evidence_reliability || {}, ax2 = evalReport.judgment_soundness || {};
+    const statusBadge = st => {
+      const map = { passed: ["通过", "passed"], failed: ["发现风险", "failed"], needs_review: ["待人工复核", "review"], needs_data: ["待补充材料", "unknown"], not_run: ["尚未执行", "unknown"] };
+      const [lbl, cls] = map[st] || ["待核对", "unknown"];
+      return `<span class="validation-status validation-status-${cls}">${lbl}</span>`;
+    };
+    return `<div class="dual-axis-grid">
+      <article class="dual-axis-card">
+        <div class="dual-axis-head"><div><span class="section-kicker">AXIS I · EVIDENCE RELIABILITY</span><h3>${escape(ax1.title || "维度一：证据是否可靠")}</h3></div><span class="axis-counter">${Number(ax1.passed_count) || 0} / ${Number(ax1.total_count) || 0} 项就绪</span></div>
+        <ul class="axis-check-list">${list(ax1.checks).map(c => `<li><div class="axis-check-top"><strong>${escape(c.label)}</strong>${statusBadge(c.status)}</div><p>${escape(c.detail)}</p></li>`).join("")}</ul>
+      </article>
+      <article class="dual-axis-card">
+        <div class="dual-axis-head"><div><span class="section-kicker">AXIS II · JUDGMENT SOUNDNESS</span><h3>${escape(ax2.title || "维度二：判断是否合理")}</h3></div><span class="axis-counter">${Number(ax2.passed_count) || 0} / ${Number(ax2.total_count) || 0} 项合规</span></div>
+        <ul class="axis-check-list">${list(ax2.checks).map(c => `<li><div class="axis-check-top"><strong>${escape(c.label)}</strong>${statusBadge(c.status)}</div><p>${escape(c.detail)}</p></li>`).join("")}</ul>
+        ${list(ax2.protocol_findings).length ? `<div class="axis-findings"><strong>捕获的数理/协议风险：</strong><ul>${list(ax2.protocol_findings).map(f => `<li><code>${escape(f.rule_id)}</code>：${escape(f.summary)}</li>`).join("")}</ul></div>` : ""}
+      </article>
+    </div><p class="benchmark-footnote">${escape(evalReport.boundary_note || "")}</p>`;
+  }
+  function renderEntailmentAndPrivacySection(projectId) {
+    const entail = projectId ? state.entailmentAudits[projectId] : null;
+    const priv = projectId ? state.privacyAudits[projectId] : null;
+    if (!entail && !priv) return "";
+    const entItems = list(entail?.items);
+    const vault = priv?.vault_summary || {};
+    return `<section class="panel benchmark-entailment-panel" id="entailment-privacy-panel">
+      <div class="dual-axis-grid">
+        <div class="dual-axis-subcard">
+          <span class="section-kicker">EDGE CLAIM-QUOTE ENTAILMENT · 端侧零上传语义蕴含审查</span>
+          <h4>摘录—论断语义蕴含与过度外推核查（共核查 ${Number(entail?.total_checked) || 0} 条 · 预警 ${Number(entail?.counts?.warnings) || 0} 条）</h4>
+          <p class="repro-item-evidence">在本机 CPU 离线检验原文摘录与候选论断的词元/符号重合、量词升级（局部→全局）、数值漂移与极性反转，零手稿外发。</p>
+          ${entItems.length ? `<ul class="axis-check-list" style="margin-top:10px">${entItems.slice(0, 5).map(it => `<li>
+            <div class="axis-check-top"><strong>${escape(it.target_title)} · ${escape(it.source_id)} (${escape(it.relation)})</strong><span class="validation-status ${it.verdict === "aligned" ? "validation-status-passed" : it.risk_level === "high" ? "validation-status-failed" : "validation-status-review"}">${escape(it.verdict_label)}</span></div>
+            <p class="repro-item-evidence"><strong>论断：</strong>${escape(it.claim)}</p>
+            ${it.quote_preview ? `<p class="repro-item-evidence"><strong>原文摘录（${escape(it.locator)}）：</strong>“${escape(it.quote_preview)}”</p>` : ""}
+            <p class="repro-item-evidence">${escape(list(it.reasons).join("；"))}</p>
+          </li>`).join("")}</ul>` : '<p class="benchmark-empty-note">当前项目尚无 supports / limits 引用论断需要蕴含审查。</p>'}
+        </div>
+        <div class="dual-axis-subcard">
+          <span class="section-kicker">HYBRID PRIVACY VAULT · 隐私手稿本地锁仓与出境脱敏</span>
+          <h4>端云混合架构隐私锁仓留存率：${Number(vault.local_retention_ratio_pct ?? 0).toFixed(1)}% 数据严格留存本机</h4>
+          <p class="repro-item-evidence">本机锁仓资产 ${Number(vault.local_vault_bytes) || 0} B · 最小化上云规划上下文 ${Number(vault.outbound_context_bytes) || 0} B · 敏感特征命中 ${Number(vault.sensitive_pattern_hits) || 0} 处</p>
+          <ul style="margin-top:8px">${list(priv?.local_locked_assets).map(a => `<li>${escape(a)}</li>`).join("")}</ul>
+          ${list(priv?.sensitive_hits).length ? `<div class="pitfall-alert-box" style="margin-top:10px"><strong>脱敏拦截提示：</strong>检测到 ${list(priv.sensitive_hits).map(h => `${escape(h.label)}(${h.count}) → ${escape(h.replacement)}`).join("，")}</div>` : ""}
+          ${priv?.sanitized_excerpt_preview ? `<details class="record-limitations" style="margin-top:10px"><summary>查看脱敏后最小出境符号上下文预览 ${icon("chevron")}</summary><pre class="latex-code-block">${escape(priv.sanitized_excerpt_preview)}</pre></details>` : ""}
+        </div>
+      </div>
+    </section>`;
+  }
+  function renderBenchmark() {
+    const target = $("#benchmark-content");
+    if (!target || !state.benchmark) return;
+    const data = state.benchmark;
+    const metrics = data.metrics || {};
+    const historical = metrics.historical;
+    const measured = metrics.lean;
+    const leanEnv = data.lean_environment || {};
+    const witnesses = data.analytical_witnesses || {};
+    const pcaW = witnesses.pca_plateau_counterexample || {};
+    const rsvdW = witnesses.rsvd_protocol_invariants || {};
+    const selectedProjId = state.projects.some(p => p.id === state.benchmarkProjectId) ? state.benchmarkProjectId : state.project?.id || state.projects[0]?.id || "";
+    const activeEval = selectedProjId ? state.projectEvaluations[selectedProjId] : null;
+    const validLemmas = list(data.lean_cases).filter(c => c.fixture_kind === "valid_proof");
+
+    target.innerHTML = `
+      <section class="panel benchmark-hero-panel">
+        <div class="benchmark-section-head">
+          <div>
+            <span class="section-kicker">ARCHITECTURE · MODEL OUTPUT TO VERIFICATION PIPELINE</span>
+            <h2>模型输出如何进入五阶受控验证闭环</h2>
+            <p>研证拒绝将大模型 JSON 直接展示为“研究结论”，也禁止执行未审计的模型任意代码。先核对提议和原文。数值实验与 Lean 核验按研究问题选用，分别保存运行结果。</p>
+          </div>
+          <button type="button" class="button button-secondary button-small" data-action="reload-benchmark">刷新基准数据</button>
+        </div>
+        <ol class="pipeline-arch-grid">
+          <li><span class="arch-step">STAGE 01</span><strong>已知题录消歧与契约门禁</strong><p>核对 JSON 字段、项目来源与阅读笔记，登记结构拒绝和提供方截断；通过的输出进入待审预览。</p></li>
+          <li><span class="arch-step">STAGE 02</span><strong>原文 SHA-256 与字符区间核验</strong><p>核对上传论文二进制哈希、页文本哈希与 Unicode 精确偏移 <code>[start, end)</code>，并区分“短句指针”与“完整算法/定理支撑覆盖度”。</p></li>
+          <li><span class="arch-step">STAGE 03</span><strong>数理与实验协议静态审查</strong><p>在接受前自动核查参数笛卡尔积计数（如 2×3×3×5=90≠45）、幂迭代 2q+2 矩阵访问预算、非零截断 SVD 残差下界与式 (3) 瑞利商方差公式。</p></li>
+          <li><span class="arch-step">STAGE 04</span><strong>参数化数值与解析反例检验</strong><p>连接独立隔离进程的随机 SVD 数值执行器（校验正交性偏差与基线单调性）及精确对角谱平台反例核算，分别记录实测条件。</p></li>
+          <li><span class="arch-step">STAGE 05</span><strong>受控 Lean 4 核验与人工裁决</strong><p>将证明义务路由至 SHA-256 锁定的 Lean 4.33.1 形式引理库，经内核与公理闭包（零 <code>sorry</code>、零未批公理）审计后，交由研究者作最终采纳裁决。</p></li>
+        </ol>
+      </section>
+
+      <section class="panel benchmark-lean-panel">
+        <div class="benchmark-section-head">
+          <div>
+            <span class="section-kicker">LEAN 4.33.1 TIMEOUT RESOLUTION & PRECOMPILED AUDITOR</span>
+            <h2>Lean 核验记录</h2><p>预热读取固定审计模块。案例限时从导入完成起算，超时位置和证明结果分别记录。</p>
+          </div>
+          ${!state.status?.cloud_demo ? `<button type="button" class="button button-primary button-small" data-action="lean-warmup" ${state.leanWarming ? "disabled" : ""}>${icon("cpu")}一键预热 Lean 编译缓存</button>` : ""}
+        </div>
+        <div class="benchmark-kpi-row">
+          <div class="benchmark-kpi"><span>本机工具链状态</span><strong>${leanEnv.available ? "Lean 4.33.1 就绪" : "待检测 / 云端禁用"}</strong><small>${escape(leanEnv.toolchain || "leanprover/lean4:v4.33.1")}</small></div>
+          <div class="benchmark-kpi"><span>同批提议按当前规则回放</span><strong>${metrics.replay ? `${Number(metrics.replay.passed)} / ${Number(metrics.replay.total)}` : "未记录"}</strong><small><a href="/api/showcase/gate-replay" download>逐次结构校验记录 ↓</a></small></div>
+          <div class="benchmark-kpi"><span>历史提议通过结构检查</span><strong>${historical ? `${Number(historical.contract_passed)} / ${Number(historical.total)}` : "未记录"}</strong><small>10 月 23 日的真实模型请求，含截断</small></div>
+          <div class="benchmark-kpi"><span>固定正例通过核验</span><strong>${measured ? `${Number(measured.passed)} / ${Number(measured.total)}` : "未记录"}</strong><small>12 月 1 日留档的同机预热测试</small></div>
+          <div class="benchmark-kpi"><span>通过正例的墙钟时间中位数</span><strong>${Number.isFinite(measured?.median_ms) ? (measured.median_ms / 1000).toFixed(2) + " s" : "未记录"}</strong><small>完整请求，含准备与核验</small></div>
+        </div>
+        <div class="benchmark-lemma-list">
+          <h3>可选择的固定引理</h3>
+          <div class="lemma-cards-grid">
+            ${validLemmas.map(item => `<div class="lemma-mini-card"><div class="lemma-mini-top"><code>${escape(item.case_id)}</code><span class="validation-status validation-status-passed">已登记</span></div><strong>${escape(item.label)}</strong><p class="lemma-stmt">${escape(item.statement)}</p>${state.project && !state.status?.cloud_demo ? `<button type="button" class="text-button" data-action="jump-lean-case" data-case-id="${escape(item.case_id)}">在当前项目中运行此引理核验 ↗</button>` : ""}</div>`).join("")}
+          </div>
+        </div>
+      </section>
+
+      <section class="panel benchmark-tasks-panel">
+        <div class="benchmark-section-head">
+          <div>
+            <span class="section-kicker">REAL SCIENTIFIC TASKS · TWO-AXIS BENCHMARK</span>
+            <h2>真实科研任务双维评估：证据可靠性 × 依证判断合理性</h2>
+            <p>${escape(data.methodology_note || "")}</p>
+          </div>
+        </div>
+        <div class="benchmark-task-cards">
+          ${list(data.tasks).map(task => `<article class="benchmark-task-card">
+            <div class="benchmark-task-top">
+              <div><span class="stage-pill">${escape(task.code)} · ${escape(task.domain)}</span><h3>${escape(task.title)}</h3></div>
+              <button type="button" class="button button-primary button-small" data-action="load-benchmark-task" data-task-id="${escape(task.task_id)}">载入此任务到工作台 ${icon("arrow-right")}</button>
+            </div>
+            <p class="benchmark-paper-ref"><strong>真实文献来源：</strong><a href="${safeUrl(task.paper?.url) || "#"}" target="_blank" rel="noopener noreferrer">${escape(task.paper?.title)} ↗</a> · <code>${escape(task.paper?.version)}</code> · 核对范围：${escape(task.paper?.reviewed_pages)}</p>
+            <p class="benchmark-question"><strong>核心科研问题：</strong>${escape(task.research_question)}</p>
+            <div class="dual-axis-grid compact">
+              <div class="dual-axis-subcard">
+                <h4>维度一：系统提供的证据是否可靠</h4>
+                <ul>${list(task.evidence_reliability?.highlights).map(h => `<li>${escape(h)}</li>`).join("")}</ul>
+              </div>
+              <div class="dual-axis-subcard">
+                <h4>维度二：基于证据作出的判断是否合理（正反对照）</h4>
+                <p class="axis-sub-label">已识别的判断风险</p>
+                <ul class="issue-list">${list(task.judgment_soundness?.historical_unrevised_issues).map(h => `<li>${escape(h)}</li>`).join("")}</ul>
+                <p class="axis-verdict"><strong>修订方案 </strong>${escape(task.judgment_soundness?.corrected_protocol_verdict)}</p>
+                <p class="axis-lean-links">关联 Lean 4 引理：${list(task.judgment_soundness?.linked_lean_cases).map(cid => `<code>${escape(cid)}</code>`).join(" ")}${task.judgment_soundness?.supports_live_numerical_experiment ? ' · <span class="provider-badge">支持一键数值 SVD 实验</span>' : ""}</p>
+              </div>
+            </div>
+          </article>`).join("")}
+        </div>
+        <details class="record-limitations witness-details">
+          <summary>查看独立解析反例与协议不变量精确核算结果（零模型依赖） ${icon("chevron")}</summary>
+          <div class="dual-axis-grid compact">
+            <div class="dual-axis-subcard">
+              <h4>Task A · 随机 SVD 非零残差下界与网格不变量</h4>
+              <p>测试矩阵 <code>${escape(rsvdW.matrix)}</code> 最优秩-1 谱残差 = <strong>${escape(rsvdW.best_rank1_spectral_residual)}</strong>（绝对零残差不可达）；完整配置数 = <strong>${escape(rsvdW.exact_grid_count)}</strong> 组；各幂次块乘次数：<code>${escape(JSON.stringify(rsvdW.block_multiplies_by_q || {}))}</code>。</p>
+            </div>
+            <div class="dual-axis-subcard">
+              <h4>Task B · 奇异值平台对角反例 AAᵀ = diag(10, 10, 1)</h4>
+              <p>取候选主成分 <code>${escape(pcaW.chosen_basis_vector)}</code>：谱残差平方 = <strong>${escape(pcaW.spectral_residual_squared)}</strong>（恰好等于最优秩-1 谱残差平方 <strong>${escape(pcaW.optimal_spectral_residual_squared)}</strong>），但捕获方差仅为 <strong>${escape(pcaW.captured_variance)}</strong>（最优为 <strong>${escape(pcaW.optimal_captured_variance)}</strong>，逐分量方差误差 = <strong>${escape(pcaW.per_vector_variance_error)}</strong>），严格证伪“单一谱残差近优即可保证 PCA 主成分质量”。</p>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel benchmark-live-audit" id="live-project-audit-panel">
+        <div class="benchmark-section-head">
+          <div>
+            <span class="section-kicker">LIVE WORKSPACE AUDIT & NEURIPS / ICML REPRODUCIBILITY CHECKLIST</span>
+            <h2>项目实时双维体检 & 可复现性自检</h2>
+            <p>对工作台中任意研究项目同步执行「证据可靠性 × 判断合理性」双维审查，并生成 10 项项目自检记录，可导出 LaTeX 复现声明。</p>
+          </div>
+          <div class="live-audit-controls">
+            <select id="benchmark-project-picker" aria-label="选择要评估的研究项目">
+              ${state.projects.length ? state.projects.map(p => `<option value="${escape(p.id)}" ${p.id === selectedProjId ? "selected" : ""}>${escape(p.title || p.initial_idea)}</option>`).join("") : '<option value="">当前暂无已保存项目（可从上方载入基准任务）</option>'}
+            </select>
+            <button type="button" class="button button-primary button-small" data-action="run-project-evaluation" ${state.projects.length ? "" : "disabled"}>运行项目检查</button>
+          </div>
+        </div>
+        ${selectedProjId ? `<p><a class="button button-secondary button-small" href="/static/proposal-review.html?project=${encodeURIComponent(selectedProjId)}">交给 Codex 审阅 ↗</a></p>` : ""}
+        <div id="live-project-audit-body">${renderProjectDualAxisCard(activeEval)}</div>
+        <div class="repro-audit-section" id="reproducibility-audit-section">
+          ${renderReproducibilityAuditCard(selectedProjId ? state.reproducibilityAudits[selectedProjId] : null, selectedProjId)}
+        </div>
+      </section>
+      ${renderFalsificationSection(selectedProjId)}
+      ${renderEntailmentAndPrivacySection(selectedProjId)}
+      ${renderPitfallLedgerSection()}
+    `;
   }
   async function loadLibrary(force = false) {
     if (state.library && !force) { renderLibrary(); return; }
@@ -1368,21 +2226,34 @@
     const status = state.status;
     if (!status) return;
     const capabilities = status.capabilities || {}, model = status.model || {};
+    const providerLabel = activeProviderName();
+    const serviceLabel = activeServiceName();
     const available = [status.storage === "sqlite" ? "真实本地保存：简报、回答、选择、题录、阅读笔记与实验可恢复导出" : null, capabilities.literature_search === "available" ? "公开题录检索：Crossref / arXiv，记录成功、无结果与失败" : null, capabilities.reading_notes ? "用户确认阅读：分开保存摘要或相关正文的笔记、位置和日期" : null, capabilities.theory_workspace ? "理论论证：命题版本、阅读依据、待确认修订、引理依赖与证明缺口" : null, capabilities.experiments === "randomized_svd" ? "本地首轮实验：已选的随机低秩方向可运行固定 SVD 对照，记录误差、耗时与检查" : "浏览已有阅读、实验与案例档案"].filter(Boolean);
-    $("#capability-content").innerHTML = `<span class="section-kicker">CURRENT VERSION · ${escape(status.version)}</span><h2>能力与实际完成程度</h2><h3>已经可用</h3><ul>${available.map(item => `<li>${icon("check")}${escape(item)}</li>`).join("")}</ul><h3>Skill 驱动千问流程</h3><p class="about-model-state">${escape(modelStateLabel())}${model.configured ? ` · ${escape(model.model || "千问")}` : ""}</p><p class="about-disclosure">${model.configured ? "千问按 Skill 规则判断：信息不足时提出少量澄清问题，信息足够时生成候选，并依据补充资料、题录、用户阅读笔记或实验摘要修订。返回结果经后端校验，推荐不会自动成为已选课题。" : "先在本机运行 Configure-Qwen.ps1 配置密钥，再刷新状态。未配置时可体验本地演示；网页不接收或显示 API Key。"}</p><p class="about-disclosure">新建时可选择千问流程或本地演示。每次带千问的提交会把简报、回答及本项目相关资料发送至百炼并消耗额度；查询、保存笔记和本地实验各有独立日志。</p><button type="button" class="button button-secondary button-small" data-action="refresh-model-status">刷新配置状态</button><h3>当前边界</h3><ul class="planned">${["模型不自动读取论文全文，阅读范围由用户确认", "数值实验支持固定随机低秩逼近；理论工作台另提供固定 Lean 案例入口，可用性由其环境状态确认", "数值检查不等于独立科学复核，新算法与一般性结论仍需验证", "理论路线仍待形式核验；固定 Lean 案例单独运行，通过只针对记录中的形式陈述", "魔搭创空间在线发布仍待完成"].map(item => `<li>${icon("circle")}${item}</li>`).join("")}</ul><p class="about-disclosure">题录返回、内容阅读、科学论断支持和实验验证是不同状态。历史档案与本项目新执行结果分别保存。</p>`;
+    const configBtn = !status.cloud_demo ? `<button type="button" class="button button-primary button-small" data-action="open-model-config">配置 DeepSeek / API Key</button>` : "";
+    $("#capability-content").innerHTML = `<span class="section-kicker">CURRENT VERSION · ${escape(status.version)}</span><h2>能力与实际完成程度</h2><h3>已经可用</h3><ul>${available.map(item => `<li>${icon("check")}${escape(item)}</li>`).join("")}</ul><h3>Skill 驱动多模型协同流程（DeepSeek / 千问）</h3><p class="about-model-state">${escape(modelStateLabel())}${model.configured ? ` · ${escape(model.model || providerLabel)}` : ""}</p><p class="about-disclosure">${model.configured ? `${escape(providerLabel)} 按 Skill 规则判断：信息不足时提出少量澄清问题，信息足够时生成候选，并依据补充资料、题录、用户阅读笔记或实验摘要修订。返回结果经后端校验，推荐不会自动成为已选课题。` : "可在网页「模型配置」中直接填写 DeepSeek API Key 或百炼密钥（仅写入本机 webapp/.env，不向网页回显）。未配置时可体验本地规则流程。"}</p><p class="about-disclosure">新建时可选择模型辅助（DeepSeek / 千问）或本地演示。每次模型调用会把简报、回答及本项目相关资料发送至${escape(serviceLabel)}并消耗额度；查询、保存笔记和本地实验各有独立日志。</p><div class="mode-popover-actions">${configBtn}<button type="button" class="button button-secondary button-small" data-action="refresh-model-status">刷新配置状态</button></div><h3>当前边界</h3><ul class="planned">${["模型不自动读取论文全文，阅读范围由用户确认", "数值实验支持固定随机低秩逼近；理论工作台另提供固定 Lean 案例入口，可用性由其环境状态确认", "数值检查不等于独立科学复核，新算法与一般性结论仍需验证", "理论路线仍待形式核验；固定 Lean 案例单独运行，通过只针对记录中的形式陈述", "魔搭创空间在线发布仍待完成"].map(item => `<li>${icon("circle")}${item}</li>`).join("")}</ul><p class="about-disclosure">题录返回、内容阅读、科学论断支持和实验验证是不同状态。历史档案与本项目新执行结果分别保存。</p>`;
     $("#mode-label").textContent = modelStateLabel();
-    $("#mode-title").textContent = "Skill 驱动的研究流程";
-    $("#mode-description").textContent = "新建可用千问判断需要澄清还是形成候选；之后连接真实题录、阅读笔记与固定本地实验。选择研究方向始终由你完成。";
+    $("#mode-title").textContent = model.configured ? `Skill 驱动 · ${providerLabel} (${model.model})` : "Skill 驱动 · 多模型与本地协同";
+    $("#mode-description").textContent = model.configured
+      ? `当前启用 ${providerLabel}（${model.model}）判断需要澄清还是形成候选；之后连接真实题录、阅读笔记与固定本地实验。选择研究方向始终由你完成。`
+      : "支持直接配置 DeepSeek（deepseek-chat / deepseek-reasoner）或通义千问；未配置时可用本地规则整理问题。";
     $(".version").textContent = `v${status.version}`;
     renderIntakeMode();
   }
   function renderIntakeMode() {
     const field = $("#planning-mode"), configured = !!state.status?.model?.configured;
     if (!field) return;
-    $("option[value=skill]", field).disabled = !configured;
+    const providerLabel = activeProviderName();
+    const modelId = state.status?.model?.model;
+    const skillOption = $("option[value=skill]", field);
+    if (skillOption) {
+      skillOption.disabled = !configured;
+      skillOption.textContent = configured ? `模型辅助 · ${providerLabel}${modelId ? ` (${modelId})` : ""}` : "模型辅助 · DeepSeek / 千问（需先配置）";
+    }
     if (!field.dataset.chosen) field.value = configured ? "skill" : "demo";
     if (!configured && field.value === "skill") field.value = "demo";
-    $("#intake-model-notice").textContent = field.value === "skill" ? "创建研究会把简报发送至百炼，调用一次千问并消耗 API 额度。输入先保存，结果经你审阅后应用。" : "本地体验用固定规则整理问题，不调用模型。适合先熟悉流程；配置千问后可使用模型辅助。";
+    $("#intake-model-notice").textContent = field.value === "skill"
+      ? `创建研究会把简报发送至${activeServiceName()}，调用一次 ${providerLabel} 并消耗 API 额度。输入先保存，结果经你审阅后应用。`
+      : "本地体验用固定规则整理问题，不调用外部模型；点击右上角「配置模型与 API Key」即可接入 DeepSeek。";
   }
   function filteredProjects() {
     const query = projectFilters.query.trim().toLocaleLowerCase("zh-CN");
@@ -1443,7 +2314,7 @@
     const selected = project.stage === "topic_selected";
     const actions = { theory_card_saved: "保存数学命题卡", theory_proposal_created: "生成待确认的命题修订", theory_proposal_accepted: "接受命题修订与证明规划", theory_proposal_rejected: "拒绝本次命题建议", theory_proposal_failed: "命题修订本次未完成", theory_example_created: "创建独立公开论证案例", created: "开始研究", project_created: "开始研究", answered: "补充澄清回答", answers_submitted: "补充澄清回答", clarified: "澄清完成", directions_generated: "整理候选方向", topic_selected: "选择研究方向", selected: "选择研究方向", reopened: "重新比较方向", directions_reopened: "重新比较方向", literature_searched: "保存独立文献查询", model_generated: "千问生成候选方向", model_call_failed: "千问调用未成功", qwen_generated: "千问生成候选方向", qwen_generation_failed: "千问生成未完成", qwen_directions_generated: "千问生成候选方向", skill_workflow_applied: "保存校验后的研究进展", skill_workflow_failed: "Skill 流程本次未完成", workflow_advanced: "更新 Skill 研究流程", workflow_failed: "Skill 流程未完成", workflow_input_saved: "保存研究补充输入", skill_input_saved: "保存当前科研输入", reading_note_added: "保存用户确认的阅读笔记", experiment_completed: "完成本地实验", experiment_failed: "本地实验未完成", qwen_generation_not_applied: "千问结果未应用" };
     const historyItems = list(project.history);
-    $("#records-content").innerHTML = `<div class="records-toolbar"><label for="record-project">当前研究<select id="record-project">${state.projects.map(item => `<option value="${escape(item.id)}" ${item.id === project.id ? "selected" : ""}>${escape(item.title)}</option>`).join("")}</select></label><div class="record-actions"><button type="button" class="button button-secondary button-small" data-action="download-json">${icon("download")}导出 JSON</button><button type="button" class="button button-secondary button-small" data-action="download-plan" ${selected ? "" : 'disabled aria-describedby="record-note"'}>导出计划</button></div></div><section class="panel history-panel"><h2>${escape(project.title)}</h2><ol class="history-list">${historyItems.map(item => `<li><time datetime="${escape(item.created_at)}">${escape(date(item.created_at, true))}</time><strong>${escape(actions[item.action] || "研究记录更新")}</strong><p>${escape(item.summary)}</p></li>`).join("")}</ol>${historyItems.length ? "" : '<p class="panel-subtitle">暂时没有事件记录。</p>'}</section>${renderModelCalls(project)}<p class="record-note" id="record-note">${selected ? "完整记录包含原始想法、澄清问答、候选方向与选择依据。" : "选择方向后，就可以导出首轮计划。"}</p>`;
+    $("#records-content").innerHTML = `<div class="records-toolbar"><label for="record-project">当前研究<select id="record-project">${state.projects.map(item => `<option value="${escape(item.id)}" ${item.id === project.id ? "selected" : ""}>${escape(item.title)}</option>`).join("")}</select></label><div class="record-actions"><button type="button" class="button button-secondary button-small" data-action="open-reproducibility-audit">${icon("shield")}顶会可复现性审计</button><button type="button" class="button button-secondary button-small" data-action="download-decision-package-tex" ${selected ? "" : 'disabled aria-describedby="record-note"'}>${icon("download")}LaTeX 立项包 (.tex)</button><button type="button" class="button button-secondary button-small" data-action="download-reproducibility-md">${icon("download")}可复现性报告 (.md)</button><button type="button" class="button button-secondary button-small" data-action="download-reproducibility-tex">${icon("download")}LaTeX 附录 (.tex)</button><button type="button" class="button button-secondary button-small" data-action="download-json">${icon("download")}导出 JSON</button><button type="button" class="button button-secondary button-small" data-action="download-plan" ${selected ? "" : 'disabled aria-describedby="record-note"'}>导出计划</button></div></div><section class="panel history-panel"><h2>${escape(project.title)}</h2><ol class="history-list">${historyItems.map(item => `<li><time datetime="${escape(item.created_at)}">${escape(date(item.created_at, true))}</time><strong>${escape(actions[item.action] || "研究记录更新")}</strong><p>${escape(item.summary)}</p></li>`).join("")}</ol>${historyItems.length ? "" : '<p class="panel-subtitle">暂时没有事件记录。</p>'}</section>${renderModelCalls(project)}<p class="record-note" id="record-note">${selected ? "完整记录包含原始想法、澄清问答、候选方向与选择依据。" : "选择方向后，就可以导出首轮计划。"}</p>`;
   }
   function renderModelCalls(project) {
     const calls = list(project.model_calls);
@@ -1580,13 +2451,20 @@
   }
   function validAttachmentName(value) {
     const name = String(value || "").trim().replace(/^["']|["']$/g, "");
-    if (!name || name.length > 180 || /[\/:*?"<>| -]/.test(name) || name === "." || name === "..") return null;
+    if (!name || name.length > 180 || /[\/:*?"<>|\0-]/.test(name) || name === "." || name === "..") return null;
     return name;
   }
   async function download(kind, button) {
     if (!state.project) return;
     const project = state.project;
-    const routes = { plan: "plan", json: "export", "decision-package": "decision-package" };
+    const routes = {
+      plan: "plan",
+      json: "export",
+      "decision-package": "decision-package",
+      "decision-package-tex": "decision-package?format=tex",
+      "reproducibility-md": "reproducibility-export?format=md",
+      "reproducibility-tex": "reproducibility-export?format=tex",
+    };
     if (!routes[kind]) return;
     const done = busy(button, "准备导出");
     try {
@@ -1595,8 +2473,8 @@
       const disposition = response.headers?.get("content-disposition") || "";
       const match = disposition.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i);
       const serverName = validAttachmentName(match?.[1] || match?.[2]);
-      const extension = kind === "json" ? "json" : "md";
-      const fallbackName = `yanzheng-${kind === "decision-package" ? "decision-package" : kind}-${project.id}.${extension}`;
+      const extension = kind === "json" ? "json" : (kind === "reproducibility-tex" || kind === "decision-package-tex") ? "tex" : "md";
+      const fallbackName = `yanzheng-${kind}-${project.id}.${extension}`;
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -1606,7 +2484,7 @@
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast(kind === "plan" ? "首轮计划已导出。" : kind === "decision-package" ? "研究决策包已导出。" : "完整研究记录已导出。");
+      toast(kind === "plan" ? "首轮计划已导出。" : kind === "decision-package" ? "研究决策包已导出。" : kind.startsWith("reproducibility-") ? "顶会可复现性审计文件已导出。" : "完整研究记录已导出。");
     } catch (error) { message($("#global-message"), error.message || "连接失败，请稍后重试。"); toast(error.message || "连接失败，请稍后重试。", true); }
     finally { done(); }
   }
@@ -1649,6 +2527,7 @@
     const button = event.target.closest("[data-action]");
     if (!button || button.disabled) return;
     const action = button.dataset.action;
+    if (action === "validation-refresh") { await refreshValidationReport(button); return; }
     if (action === "document-anchor-open") { openDocumentAnchor(button); return; }
     if (action === "document-refresh") { if (state.project) await openProject(state.project.id, "literature"); return; }
     if (action === "document-open") {
@@ -1699,6 +2578,19 @@
       if (input) { if (!input.matches("input, textarea, select, button, a")) input.setAttribute("tabindex", "-1"); input.focus({ preventScroll: true }); }
       return;
     }
+    if (action === "open-model-config") { await openModelConfigModal(); return; }
+    if (action === "close-model-config") { closeModelConfigModal(); return; }
+    if (action === "select-config-provider") { selectConfigProviderTab(button.dataset.provider); return; }
+    if (action === "toggle-key-visibility") {
+      const target = document.getElementById(button.dataset.target || "");
+      if (target) {
+        const show = target.type === "password";
+        target.type = show ? "text" : "password";
+        button.textContent = show ? "隐藏" : "显示";
+      }
+      return;
+    }
+    if (action === "clear-provider-key") { await submitModelConfig(true); return; }
     if (action === "new") newProject();
     if (action === "create-public-sample") await createPublicSample(button);
     if (action === "about") { setView("about"); $$(".mode-info").forEach(element => { element.open = false; }); }
@@ -1736,23 +2628,169 @@
     if (["advance", "revise-from-literature"].includes(action)) {
       if (!state.project || state.project.stage === "topic_selected" || !state.status?.model?.configured) return;
       if (action === "revise-from-literature") { renderProject(); setView("explore"); }
-      await mutateProject("advance", {}, button, "千问正在判断下一步");
+      await mutateProject("advance", {}, button, `${activeProviderName()}正在判断下一步`);
     }
     if (action === "return-research") { renderProject(); setView("explore"); }
+    if (action === "reload-benchmark") { await loadBenchmark(true); return; }
+    if (action === "lean-warmup") { await warmupLeanEngine(button); return; }
+    if (action === "load-benchmark-task") { await createBenchmarkTaskProject(button.dataset.taskId, button); return; }
+    if (action === "run-project-evaluation") {
+      const pid = $("#benchmark-project-picker")?.value || state.project?.id;
+      await runProjectEvaluation(pid, button);
+      return;
+    }
+    if (action === "open-benchmark-audit") {
+      const pid = button.dataset.projectId || state.project?.id;
+      setView("benchmark");
+      await loadBenchmark();
+      if (pid) await runProjectEvaluation(pid);
+      $("#live-project-audit-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (action === "jump-lean-case") {
+      const caseId = button.dataset.caseId;
+      if (state.project) {
+        chooseValidationMode("theory");
+        setView("experiments");
+        await loadExperiments();
+        if (caseId) leanUI?.chooseCase(state.project.id, caseId);
+        $("#lean-workspace")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        setView("benchmark");
+      }
+      return;
+    }
     if (action === "reload-library") await loadLibrary(true);
     if (action === "refresh-model-status") await refreshModelStatus(button);
     if (action === "generate") {
       if (state.project?.stage !== "directions_ready" || !state.status?.model?.configured) return;
-      await mutateProject("generate", {}, button, "千问正在生成");
+      await mutateProject("generate", {}, button, `${activeProviderName()}正在生成`);
     }
     if (action === "open") await openProject(button.dataset.projectId);
     if (action === "select") await mutateProject("select", { topic_id: button.dataset.topicId, reason: $("#selection-reason")?.value.trim() || "" }, button, "保存选择");
     if (action === "reopen") await mutateProject("reopen", null, button, "返回比较");
+    if (action === "open-reproducibility-audit") {
+      const pid = button.dataset.projectId || state.project?.id;
+      setView("benchmark");
+      await loadBenchmark();
+      if (pid) await runProjectEvaluation(pid);
+      $("#reproducibility-audit-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (action === "copy-repro-latex") {
+      const pid = button.dataset.projectId || $("#benchmark-project-picker")?.value || state.project?.id;
+      const tex = state.reproducibilityAudits[pid]?.latex_statement || "";
+      if (tex && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(tex);
+        toast("已复制 LaTeX Reproducibility Statement，可直接粘贴至 Overleaf。");
+      } else {
+        toast("请使用右侧下载 .tex 按钮保存文件。");
+      }
+      return;
+    }
+    if (action === "repro-jump") {
+      const pid = button.dataset.projectId;
+      const targetJump = button.dataset.jump || "explore";
+      if (pid && state.project?.id !== pid) await openProject(pid, "explore");
+      if (targetJump === "experiments-theory" || targetJump === "lean-verify") {
+        chooseValidationMode("theory");
+        setView("experiments");
+        await loadExperiments();
+        if (targetJump === "lean-verify") $("#lean-workspace")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (targetJump === "experiments-numeric") {
+        chooseValidationMode("numeric");
+        setView("experiments");
+        await loadExperiments();
+      } else if (targetJump === "literature") {
+        setView("literature");
+      } else if (targetJump === "records") {
+        setView("records");
+      } else {
+        setView("explore");
+      }
+      return;
+    }
+    if ((action === "doc-block-locate" || action === "doc-block-anchor") && state.project) {
+      const reader = button.closest(".paper-document-reader");
+      if (!reader || reader.dataset.projectId !== state.project.id) return;
+      const context = documentContext(state.project, reader.dataset.runId, reader.dataset.sourceId);
+      const doc = context.documents.find(item => item.id === reader.dataset.documentId);
+      const blk = extractClientDocumentBlocks(doc)[Number(button.dataset.blockIdx)];
+      if (!doc || !blk) return;
+      if (action === "doc-block-locate") {
+        updateDocumentView(reader, {
+          page: blk.page,
+          highlight: { page: blk.page, start: blk.start, end: blk.end, quote: blk.quote, kind: "search" },
+          searchMessage: `已智能定位「${blk.label}」（第 ${blk.page} 页，字符 ${blk.start}..${blk.end}）。`,
+        });
+        return;
+      }
+      const anchor = {
+        document_id: doc.id,
+        page: blk.page,
+        start: blk.start,
+        end: blk.end,
+        quote: blk.quote,
+        file_sha256: doc.file_sha256,
+        page_sha256: blk.page_sha256,
+      };
+      const checked = inspectDocumentAnchor(anchor, state.project, { run_id: reader.dataset.runId, source_id: reader.dataset.sourceId });
+      if (!checked.available) { toast(checked.reason, true); return; }
+      const key = documentKey(state.project.id, reader.dataset.runId, reader.dataset.sourceId);
+      const form = $(`.reading-note-form[data-run-id="${reader.dataset.runId}"][data-source-id="${reader.dataset.sourceId}"]`);
+      if (form) captureReadingDraft(form);
+      const previous = state.readingDrafts[key] || {};
+      if (previous.document_anchor && !sameDocumentAnchor(previous.document_anchor, anchor)) {
+        documentDraftBackups[key] = { ...previous, document_anchor: { ...previous.document_anchor } };
+      }
+      state.readingDrafts[key] = {
+        ...previous,
+        level: "fulltext_checked",
+        locator: `导入正文《${doc.filename}》 · 第 ${anchor.page} 页 · 字符 ${anchor.start}—${anchor.end}（从0计，右端不含）`,
+        document_anchor: anchor,
+        confirmed: false,
+      };
+      renderLiterature();
+      const next = $(`.reading-note-form[data-run-id="${reader.dataset.runId}"][data-source-id="${reader.dataset.sourceId}"]`);
+      if (next) { next.closest("details").open = true; next.querySelector('[name="content"]')?.focus(); next.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      toast(`已将「${blk.label}」精确字符锚点填入阅读草稿，请补充你的理解并勾选确认后保存。`);
+      return;
+    }
+    if (action === "select-sketch-template" && state.project) {
+      const skForm = $("#lean-sketch-form");
+      if (skForm) {
+        const curTid = skForm.dataset.templateId;
+        state.sketchDrafts[state.project.id] = state.sketchDrafts[state.project.id] || {};
+        state.sketchDrafts[state.project.id][curTid] = Object.fromEntries(new FormData(skForm));
+      }
+      state.selectedSketchTemplate[state.project.id] = button.dataset.templateId;
+      renderExperiments();
+      return;
+    }
+    if (action === "select-micro-template" && state.project) {
+      captureExperimentDraft();
+      state.selectedMicroTemplate[state.project.id] = button.dataset.templateId;
+      renderExperiments();
+      return;
+    }
+    if (action === "run-red-team-local") {
+      await runRedTeamReview(button.dataset.projectId || state.project?.id, false, button);
+      return;
+    }
+    if (action === "run-red-team-model") {
+      await runRedTeamReview(button.dataset.projectId || state.project?.id, true, button);
+      return;
+    }
+    if (action === "download-decision-package-tex") await download("decision-package-tex", button);
+    if (action === "download-reproducibility-md") await download("reproducibility-md", button);
+    if (action === "download-reproducibility-tex") await download("reproducibility-tex", button);
     if (action === "download-plan") await download("plan", button);
     if (action === "download-decision-package") await download("decision-package", button);
     if (action === "download-json") await download("json", button);
   });
   document.addEventListener("submit", async event => {
+    if (event.target.id === "lean-sketch-form") { event.preventDefault(); if (event.target.reportValidity()) await runLeanSketch(event.target); return; }
+    if (event.target.id === "micro-experiment-form") { event.preventDefault(); if (event.target.reportValidity()) await runMicroExperiment(event.target); return; }
     if (event.target.classList.contains("paper-document-upload")) { event.preventDefault(); if (event.target.reportValidity()) await uploadPaperDocument(event.target); return; }
     if (event.target.classList.contains("document-search-form")) { event.preventDefault(); if (event.target.reportValidity()) findDocumentText(event.target.closest(".paper-document-reader"), $('[name="query"]', event.target).value); return; }
     if (event.target.id === "reference-import-form") { event.preventDefault(); if (event.target.reportValidity()) await importReference(event.target); return; }
@@ -1760,10 +2798,15 @@
     if (event.target.id === "theory-card-form") { event.preventDefault(); if (event.target.reportValidity()) await performTheory("save", $('button[type="submit"]', event.target)); return; }
     if (event.target.id === "literature-form") { event.preventDefault(); if (event.target.reportValidity()) await searchLiterature(event.target); return; }
     if (event.target.id === "experiment-form") { event.preventDefault(); if (event.target.reportValidity()) await runExperiment(event.target); return; }
+    if (event.target.id === "model-config-form") {
+      event.preventDefault();
+      await submitModelConfig(false);
+      return;
+    }
     if (event.target.id === "material-form") {
       event.preventDefault();
       if (!event.target.reportValidity()) return;
-      await mutateProject("advance", { material: $("#revision-material").value.trim() }, $("button[type=submit]", event.target), "千问正在修订"); return;
+      await mutateProject("advance", { material: $("#revision-material").value.trim() }, $("button[type=submit]", event.target), `${activeProviderName()}正在修订`); return;
     }
     if (event.target.classList.contains("reading-note-form")) {
       event.preventDefault();
@@ -1793,7 +2836,7 @@
       persistIntakeDraft();
       const token = ++state.opening;
       state.mutating = true; syncMutationControls();
-      const done = busy($("#create-button"), body.planning_mode === "skill" ? "千问正在判断研究阶段" : "正在整理演示");
+      const done = busy($("#create-button"), body.planning_mode === "skill" ? `${activeProviderName()}正在判断研究阶段` : "正在整理演示");
       message($("#form-message"), "");
       try {
         const result = await api("/api/projects", { method: "POST", body: JSON.stringify(body) });
@@ -1824,6 +2867,12 @@
       if (Number.isInteger(page)) { updateDocumentView(reader, { page, highlight: null, searchMessage: `已切换到第 ${page} 页。` }); $(`.paper-document-reader[data-document-id="${reader.dataset.documentId}"] .document-page-text`)?.focus({ preventScroll: true }); } return;
     }
     if (event.target.id === "backup-file") { restoreBackup(event.target.files?.[0], event.target); return; }
+    if (event.target.id === "benchmark-project-picker" && event.target.value) {
+      state.benchmarkProjectId = event.target.value;
+      renderBenchmark();
+      runProjectEvaluation(event.target.value);
+      return;
+    }
     if (event.target.id === "project-stage-filter") { projectFilters.stage = event.target.value; renderProjectResults(); return; }
     const checkForm = event.target.closest(".checking-form");
     if (checkForm) {
@@ -1900,7 +2949,8 @@
   });
   $("#initial-idea").addEventListener("input", event => { $("#idea-counter").textContent = `${event.target.value.length} / 3000`; });
   $("#mobile-menu").addEventListener("click", () => { const open = !$(".sidebar").classList.contains("is-open"); $(".sidebar").classList.toggle("is-open", open); $("#mobile-menu").setAttribute("aria-expanded", String(open)); $("#mobile-menu").setAttribute("aria-label", open ? "收起导航" : "展开导航"); $("#mobile-menu").innerHTML = icon(open ? "x" : "menu"); });
-  document.addEventListener("keydown", event => { if (event.key === "Escape") { $(".sidebar").classList.remove("is-open"); $("#mobile-menu").setAttribute("aria-expanded", "false"); $("#mobile-menu").setAttribute("aria-label", "展开导航"); $("#mobile-menu").innerHTML = icon("menu"); $$(".mode-info").forEach(element => { element.open = false; }); } });
+  $("#model-config-modal")?.addEventListener("click", event => { if (event.target.id === "model-config-modal") closeModelConfigModal(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") { closeModelConfigModal(); $(".sidebar").classList.remove("is-open"); $("#mobile-menu").setAttribute("aria-expanded", "false"); $("#mobile-menu").setAttribute("aria-label", "展开导航"); $("#mobile-menu").innerHTML = icon("menu"); $$(".mode-info").forEach(element => { element.open = false; }); } });
   window.addEventListener("hashchange", () => setView(location.hash.slice(1), false));
   paintIcons();
   restoreIntakeDraft();

@@ -48,6 +48,10 @@ class ExperimentsTest(unittest.TestCase):
         self.assertEqual(len({item["matrix_sha256"] for item in result["datasets"]}), 3)
         self.assertTrue(all(len(item["matrix_sha256"]) == 64 for item in result["datasets"]))
         for row in result["rows"]:
+            self.assertLessEqual(row["spectral_residual"], row["spectral_upper_bound"] + row["spectral_tolerance"])
+            self.assertAlmostEqual(row["spectral_upper_bound"], row["optimal_spectral_residual"] + row["projection_residual"])
+            self.assertAlmostEqual(row["bound_ratio"], row["spectral_residual"] / row["spectral_upper_bound"])
+            self.assertLess(row["orthogonality_error"], 1e-8)
             self.assertGreaterEqual(row["relative_error"] + 1e-10, row["baseline_error"])
             self.assertEqual(row["matrix_passes"], 2 * row["q"] + 2)
             self.assertEqual(row["sample_width"], SMALL["rank"] + row["p"])

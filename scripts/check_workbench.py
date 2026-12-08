@@ -28,7 +28,9 @@ def environment_checks(root=ROOT):
             installed = None
         checks.append({"name": package, "ok": installed == expected,
                        "detail": f"{installed or '未安装'} / 需要 {expected}"})
-    required = ("webapp/static/index.html", "webapp/static/app.js", "webapp/static/styles.css",
+    required = ("webapp/static/showcase.html", "webapp/static/showcase.js", "webapp/static/showcase.css",
+                "webapp/static/proposal-review.html", "webapp/static/proposal-review.js",
+                "webapp/static/index.html", "webapp/static/app.js", "webapp/static/styles.css",
                 "webapp/evidence_registry_manifest.json", "skills/research-direction-guide/SKILL.md",
                 "skills/research-direction-guide/scripts/validate_direction_map.py",
                 "skills/literature-search/scripts/search_literature.py",

@@ -1,0 +1,1 @@
+{"output": "D:\\天猫AI\\output\\expert-review-evaluation\\20261120", "real_tasks": 2, "distinct_papers_total": 2, "technical_case_passes": 2, "historical_structurally_passed_proposals": 5, "historical_model_proposals_requiring_revision": 5, "historical_protocols_passing_limited_rubric": 2, "not_a_population_accuracy_or_user_effect_estimate": true, "new_model_calls": 0}

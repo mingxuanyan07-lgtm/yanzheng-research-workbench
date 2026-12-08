@@ -15,7 +15,7 @@ from urllib.parse import quote, urlsplit
 import engine
 import planner
 
-PROMPT_VERSION = "skill-workflow-v1.4"
+PROMPT_VERSION = "skill-workflow-v1.5"
 PAYLOAD_FIELDS = {"stage", "questions", "topics", "recommendation", "assumptions", "search_queries", "revision_note"}
 QUESTION_FIELDS = {"id", "question", "why_it_matters"}
 
@@ -80,6 +80,10 @@ selected_topic_id 即使为 null 也不得输出，sources、provenance、intake
 current_candidates 是历史快照，只有本次 sources 中列出的 id 可以用于 evidence.source_id；若 sources=[]，每个候选的 evidence 必须=[]。
 自由文本不附 URL、DOI、arXiv 编号或方括号引用标号；待核查的已有工作只作文字说明，不编造证据。
 previous_validation_feedback 是上次返回被拒绝的校验原因；如有，请修正相关字段再返回完整提议，不重复提交同一缺陷。
+supports/limits 必须使用本次来源中提供的具体阅读笔记 note_id。claim 只写该摘录能支撑的单独事实；能定位一句话，不代表它支持整段解释。
+参考实现、性能保证和创新性是不同判断。实验网格、阈值与停止标准必须写为本项目拟定协议，不能冒充论文实测或作者结论。
+摘录不足以覆盖判断时明确保留证据缺口并请求补充；不得由题录或短句推断未读全文，不预设算法必须失败、必须提速或必有创新。
+输出前执行四项数理与协议自检：（1）多因子实验配置组数必须等于各维度取值数的精确乘积（例如 2个秩×3个q×3类谱×5种子=90组，计时重复另计）；（2）随机SVD幂迭代访问预算为 2q+2 次块乘，不同 q 不得写成相同矩阵访问预算；（3）低秩逼近残差须以同矩阵精确截断 SVD 的非零最优残差作对照，不得设 1e-10 绝对零残差；（4）降序正奇异值比 σ_k/σ_{k+1} ≥ 1，不得写出小于 1 的比值阈值。
 """
 
 
@@ -93,6 +97,11 @@ def validation_feedback(error):
         "模型重复了已回答或本轮已有的问题。", "澄清阶段不能推荐已不存在的候选。",
         "候选 id 必须以小写字母开头，只含小写字母、数字、下划线或连字符。",
         "来源关联字段不符合合同；模型不能写入来源记录或笔记快照。",
+        "supports/limits 必须绑定 note_id：只能引用同一轮次、同一来源的用户确认阅读笔记。",
+        "note_id 必须是同一轮次、同一来源、已确认且有 locator 的阅读笔记；不能借用其它来源、未确认、无定位或仅有题录的笔记。",
+        "科研支撑或限制必须引用用户确认读过且有定位的摘要或正文。",
+        "未核实来源只能作为待核查线索。",
+        "只有 supports/limits 可以绑定阅读笔记；background/unverified_lead 的 note_id 必须为空。",
     }
     path = r"(?:科研流程结果|规划结果|topics(?:\[[0-8]\])?|questions(?:\[[0-8]\])?|recommendation|assumptions|search_queries|revision_note|evidence)"
     path += r"(?:\.(?:id|title|question|why_it_matters|known_work|potential_difference|first_validation|steps|baseline|metrics|success_signal|resources|stop_conditions|risks|open_questions|reason|would_change_if|source_id|claim))*"
@@ -222,9 +231,11 @@ def _component(value):
 
 
 def _confirmed_notes(project, run_id, source_id):
+    from benchmark_sources import registered_note
     return [note for note in project.get("reading_notes", [])
             if isinstance(note, dict) and note.get("run_id") == run_id and note.get("source_id") == source_id
-            and note.get("origin", "user_attested") == "user_attested"
+            and (note.get("origin", "user_attested") == "user_attested"
+                 or (note.get("origin") == "curated_example" and registered_note(project, note)))
             and note.get("confirmed") is True and note.get("level") in ("abstract_checked", "fulltext_checked")
             and isinstance(note.get("content"), str) and note["content"].strip()
             and isinstance(note.get("locator"), str) and note["locator"].strip() and _date(note.get("checked_at"))
@@ -404,6 +415,8 @@ def _note_snapshot(note, source, project=None):
     if "document_anchor" in note:
         snapshot["document_anchor"] = copy.deepcopy(note["document_anchor"])
         snapshot["caveat"] = RESTORED_DOCUMENT_CAVEAT if _note_document_restored(project, note) else DOCUMENT_BINDING_CAVEAT
+        if note.get("origin") == "curated_example" and not _note_document_restored(project, note):
+            snapshot["caveat"] = "公开案例摘录。可核对页文本、文件指纹与字符位置，解释的适用范围另行审阅。"
         if declared:
             snapshot["source_fingerprint_caveat"] = ("版本声明由用户提供；文件哈希和摘录定位"
                                                         "不证明出版社来源、版本正确性或科学结论。")
@@ -422,6 +435,8 @@ def _reading_note_context(note, project=None):
         result["document_anchor"] = copy.deepcopy(note["document_anchor"])
         result["document_context_caveat"] = (RESTORED_DOCUMENT_CAVEAT if _note_document_restored(project, note)
                                                else DOCUMENT_BINDING_CAVEAT)
+        if note.get("origin") == "curated_example" and not _note_document_restored(project, note):
+            result["document_context_caveat"] = "公开案例摘录已核对所列页文本、文件指纹与字符位置。"
         # A declared bibliography version remains a user declaration even when
         # a separately attached excerpt was checked against extracted text.
         if declared:
@@ -471,10 +486,13 @@ def context_sources(project):
                 "verification": verification, "locator": locator, "checked_at": checked,
                 "run_id": run_id, "source_id": raw_id,
                 "retrieval_verification": raw.get("verification", "unverified"), "retrieval_checked_at": raw.get("checked_at"),
-                "metadata_missing": missing, "user_confirmed_reading": bool(notes and complete),
+                "metadata_missing": missing,
+                "user_confirmed_reading": bool(complete and any(n.get("origin", "user_attested") == "user_attested" for n in notes)),
                 "api_abstract": raw.get("abstract") if isinstance(raw.get("abstract"), str) else None,
                 "api_abstract_scope": "接口返回的摘要文本；未因字段存在而确认已读或建立科学支撑。",
             }
+            if complete and any(n.get("origin") == "curated_example" for n in notes):
+                source["curated_reading"] = True
             if raw.get("import_metadata"):
                 source["import_metadata"] = copy.deepcopy(raw["import_metadata"])
                 source["versions"] = copy.deepcopy(raw.get("versions", []))
@@ -557,7 +575,7 @@ sources 中的 id 是程序提供的唯一可引用 ID，不得创造论文、�
 note_id 必须逐字复制同一来源的 reading_notes[].id。不能截短、改写、拼接或推测这些标识。
 元数据和接口返回摘要不代表读过摘要。unverified 来源 evidence 仅允许 unverified_lead；
 metadata_checked 仅允许 background/unverified_lead，不能推断方法或科研结论。
-supports/limits 必须同时给出 note_id：只能引用同一轮次、同一来源、user_confirmed_reading=true 的
+supports/limits 必须同时给出 note_id：只能引用同一轮次、同一来源、user_confirmed_reading 或 curated_reading 为 true 的
 reading_notes 精确笔记 id，范围限于该笔记的 locator；题名、检索排名、API 摘要或其它来源的笔记都不能升级证据。
 background/unverified_lead 不绑定阅读笔记，note_id=null；题录级 background 的 claim 在保存时会收窄为程序生成的题录线索说明。
 程序会为 supports/limits 保存笔记快照（note_id、笔记与内容哈希、run_id/source_id、阅读等级、locator）并提示：
@@ -685,7 +703,8 @@ def validate_payload(payload, project):
                 if source["verification"] == "unverified" and relation != "unverified_lead":
                     raise ValueError("未核实来源只能作为待核查线索。")
                 if relation in ("supports", "limits"):
-                    if source["verification"] not in ("abstract_checked", "fulltext_checked") or not source["user_confirmed_reading"] or not source.get("locator"):
+                    if (source["verification"] not in ("abstract_checked", "fulltext_checked") or not source.get("locator")
+                            or not (source["user_confirmed_reading"] or source.get("curated_reading"))):
                         raise ValueError("科研支撑或限制必须引用用户确认读过且有定位的摘要或正文。")
                     if not note_id:
                         raise ValueError("supports/limits 必须绑定 note_id：只能引用同一轮次、同一来源的用户确认阅读笔记。")
@@ -695,7 +714,10 @@ def validate_payload(payload, project):
                     if note is None:
                         raise ValueError("note_id 必须是同一轮次、同一来源、已确认且有 locator 的阅读笔记；"
                                          "不能借用其它来源、未确认、无定位或仅有题录的笔记。")
-                    claim += "（模型依据用户确认阅读的笔记 " + note["id"] + " 提出；支撑范围限于该笔记 locator，仍须复核。）"
+                    if note.get("origin") == "curated_example":
+                        claim += "（依据公开案例摘录 " + note["id"] + "，限于所列页节。）"
+                    else:
+                        claim += "（模型依据用户确认阅读的笔记 " + note["id"] + " 提出；支撑范围限于该笔记 locator，仍须复核。）"
                     topic["evidence"].append({"source_id": source_id, "relation": relation, "claim": claim,
                                               "note_id": note["id"], "note_snapshot": _note_snapshot(note, source, project)})
                 else:
@@ -855,7 +877,9 @@ def _apply_direction_payload(updated, proposal, stamp, *, archive_reason, propos
     record["search_log"] = _search_logs(updated, proposal["search_queries"])
     versions = _skill_versions()
     facts = call_facts or {}
-    record["provenance"].update({"generator": "qwen_skill_workflow", "external_model_api_called": True,
+    generator_tag = "deepseek_skill_workflow" if facts.get("provider") == "deepseek" else "qwen_skill_workflow"
+    record["provenance"].update({"generator": generator_tag if call_facts else "curated_benchmark_protocol",
+        "external_model_api_called": bool(call_facts),
         "live_search_performed": any(entry["outcome"] == "executed" for entry in record["search_log"]),
         "new_experiments_executed": False, "generated_at": stamp, "generation_id": uuid.uuid4().hex,
         "model_call_id": facts.get("id"), "model": facts.get("model"), "provider": facts.get("provider"),
@@ -870,7 +894,7 @@ def _apply_direction_payload(updated, proposal, stamp, *, archive_reason, propos
     flow["pending_proposal"] = None
 
 
-def store_proposal(project, payload, call_record):
+def store_proposal(project, payload, call_record, *, provider_payload=None, source_normalizations=None):
     """Save a validated model result as a pending preview; never mutate the map."""
     _available(project)
     proposal = validate_payload(payload, project)
@@ -891,6 +915,11 @@ def store_proposal(project, payload, call_record):
                                                           separators=(",", ":")).encode("utf-8")).hexdigest(),
              "payload": copy.deepcopy(proposal), "submitted_payload": copy.deepcopy(payload),
              "diff": _proposal_diff(project, proposal), "reviewed_at": None, "review_reason": None}
+    if source_normalizations:
+        entry.update(provider_payload=copy.deepcopy(provider_payload),
+                     provider_payload_sha256=hashlib.sha256(json.dumps(provider_payload, sort_keys=True,
+                         ensure_ascii=False, separators=(",", ":")).encode()).hexdigest(),
+                     source_normalizations=copy.deepcopy(source_normalizations))
     flow.setdefault("proposals", []).append(copy.deepcopy(entry))
     flow["pending_proposal"] = entry
     _prune_proposal_history(flow)
@@ -916,6 +945,8 @@ def accept_proposal(project, proposal_id):
         raise ValueError("待确认修订不存在或已处理，请刷新后重试。")
     if pending.get("context_sha256") != _proposal_context_sha256(project):
         raise ProposalConflict("研究上下文已变化，此待确认修订不能接受；请重新请求并审阅。")
+    from verification_pipeline import validate_pending_integrity
+    validate_pending_integrity(project, pending, "direction")
     updated = copy.deepcopy(project)
     stamp = engine.now()
     facts = next((copy.deepcopy(call) for call in updated.get("model_calls", [])

@@ -1,0 +1,76 @@
+{
+  "schema": "research-case-A-review-revision-v1",
+  "origin": "current_assistant_scope_correction",
+  "new_model_call": false,
+  "independent_expert_certification": false,
+  "automatically_accepted": false,
+  "source_version": "0909.4061v2",
+  "run_id": "6ccd9c098b654a3095b05e146533e2ac",
+  "source_id": "S001",
+  "anchors": [
+    {
+      "role": "stabilization_rationale",
+      "anchor": {
+        "document_id": "f941b4432396407f8e6455054a94ee1a",
+        "page": 26,
+        "start": 1882,
+        "end": 2685,
+        "quote": "Remark 4.3. Unfortunately, when Algorithm 4.3 is executed in ﬂoating point\narithmetic, rounding errors will extinguish all information pertaining to singular\nmodes associated with singular values that are small compared with ‖A‖. (Roughly,\nif machine precision is µ, then all information associated with singular values smaller\nthan µ1/(2q+1) ‖A‖ is lost.) This problem can easily be remedied by orthonormaliz-\ning the columns of the sample matrix between each application of A and A∗. The\nresulting scheme, summarized as Algorithm 4.4, is algebraically equivale nt to Algo-\nrithm 4.3 when executed in exact arithmetic [92, 124]. We recommend A lgorithm 4.4\nbecause its computational costs are similar to Algorithm 4.3, even th ough the former\nis substantially more accurate in ﬂoating-point arithmetic.",
+        "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be",
+        "page_sha256": "9dd9b42bdfa10ed7bf2f1e47c03c5952589f3c7e8dc6907bc06006626f4bc992"
+      }
+    },
+    {
+      "role": "algorithm_steps",
+      "anchor": {
+        "document_id": "f941b4432396407f8e6455054a94ee1a",
+        "page": 27,
+        "start": 53,
+        "end": 513,
+        "quote": "Algorithm 4.4: Randomized Subspace Iteration\nGiven an m × n matrix A and integers ℓ and q, this algorithm computes an\nm × ℓ orthonormal matrix Q whose range approximates the range of A.\n1 Draw an n × ℓ standard Gaussian matrix Ω.\n2 Form Y0 = AΩ and compute its QR factorization Y0 = Q0R0.\n3 for j = 1, 2, . . . , q\n4 Form ~Yj = A∗Qj−1 and compute its QR factorization ~Yj = ~Qj~Rj .\n5 Form Yj = A~Qj and compute its QR factorization Yj = QjRj .\n6 end\n7 Q = Qq.",
+        "file_sha256": "d5d99d95b3d9657de6413f4c26d635238103ef9cf1a28ff1b7fde531cf11f6be",
+        "page_sha256": "9ead721b11c176acc1121eed1827fb070beeec901511483385dfbfe7e464e6cb"
+      }
+    }
+  ],
+  "protocol": {
+    "ranks": [
+      10,
+      20
+    ],
+    "powers": [
+      0,
+      1,
+      2
+    ],
+    "families": [
+      "exponential",
+      "slow_decay",
+      "plateau_tail"
+    ],
+    "matrix_and_sampling_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "oversampling": 10,
+    "configuration_count": 90,
+    "timing_repeats_per_configuration": 3,
+    "orthogonalize_after_each_multiply": true,
+    "error_reference": "same_matrix_truncated_exact_svd",
+    "absolute_zero_residual_required": false,
+    "block_products": "2q+2",
+    "same_budget_claim": false,
+    "unread_prior_work_claims": [],
+    "paper_proves_hardware_speedup": false,
+    "formal_90_configuration_experiment_executed": false,
+    "stopping_rules": [
+      "正交性或最优残差参考不一致先停下修实现",
+      "耗时差异小于波动时报告不确定",
+      "无稳定收益时报告负结果，不要求必须加速"
+    ],
+    "basis_scope": "原文片段支持正交化实现；参数网格、1周计划及验收阈值是自定协议，不是论文结论"
+  }
+}

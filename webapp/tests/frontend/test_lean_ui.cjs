@@ -78,8 +78,10 @@ test("initial and projectless states never imply execution or success", () => {
   assert.match(controller.render(null), /先保存并选择/);
   const html = controller.render(project("p"));
   assert.match(html, /环境尚未读取/);
-  assert.match(html, /受限交付提示/);
-  assert.match(html, /Lean 超时可靠性未通过/);
+  assert.match(html, /固定案例范围与限时/);
+  assert.match(html, /固定案例核验将导入准备与案例执行分别限时/);
+  assert.match(html, /尚未验证重启后的冷文件缓存/);
+  assert.doesNotMatch(html, /当前 Lean 超时可靠性未通过/);
   assert.match(html, /id="lean-case-picker"[^>]*disabled/);
   assert.match(html, /data-action="lean-run"[^>]*disabled/);
   assert.equal(controller.hasLoaded("p"), false);
@@ -695,4 +697,41 @@ test("temporary result text and button identifiers are escaped without losing ex
   assert.doesNotMatch(html, /<img|data-run-id="run\/" onclick=/);
   assert.match(html, /&lt;img|data-run-id="run\/&quot;/);
   assert.deepEqual(controller.exportUnsaved("p", id), temporary);
+});
+
+test("execution details distinguish preparation and case timing from the independent deadlines", async () => {
+  const saved = entry("phase-run", "p", "timeout");
+  Object.assign(saved.verification.execution, { case_started: true, preparation_duration_ms: 1234.125, case_duration_ms: 309.5,
+    timeout_phase: "verification", resource_limits: { preparation_wall_seconds: 90, wall_seconds: 0.3, total_compiler_wall_seconds: 90.3 } });
+  const { controller } = setup(url => url.endsWith("/lean/runs") ? { runs: [saved] } : undefined);
+  const p = project("p"); await controller.load(p);
+  const html = controller.render(p);
+  for (const pair of [["案例执行已启动", "是"], ["导入准备耗时", "1,234.125 ms"], ["案例执行耗时", "309.5 ms"], ["超时阶段", "案例执行"], ["导入准备时限", "90 秒"], ["案例执行时限", "0.3 秒"], ["总编译时限", "90.3 秒"]]) {
+    assert.ok(html.includes(`<dt>${pair[0]}</dt><dd>${pair[1]}</dd>`), pair[0]);
+  }
+  assert.match(html, /通过仅针对本次准确形式陈述/);
+  assert.match(html, /不接受任意自然语言命题或用户代码，不调用千问/);
+});
+
+test("legacy records leave absent phase facts unknown while a recorded zero remains explicit", async () => {
+  const saved = entry("legacy-run", "p");
+  const { controller } = setup(url => url.endsWith("/lean/runs") ? { runs: [saved] } : undefined);
+  const p = project("p"); await controller.load(p);
+  let html = controller.render(p);
+  for (const label of ["案例执行已启动", "导入准备耗时", "案例执行耗时", "超时阶段", "导入准备时限", "总编译时限"]) assert.ok(html.includes(`<dt>${label}</dt><dd>未记录</dd>`), label);
+  Object.assign(saved.verification.execution, { case_started: false, preparation_duration_ms: 50, case_duration_ms: 0, timeout_phase: "preparation" });
+  await controller.load(p, { force: true }); html = controller.render(p);
+  assert.match(html, /<dt>案例执行已启动<\/dt><dd>否<\/dd>/);
+  assert.match(html, /<dt>案例执行耗时<\/dt><dd>0 ms<\/dd>/);
+  assert.match(html, /<dt>超时阶段<\/dt><dd>导入准备<\/dd>/);
+});
+
+test("unrecognized timeout phases remain escaped recorded values", async () => {
+  const saved = entry("untrusted-phase", "p", "timeout");
+  saved.verification.execution.timeout_phase = '<img src=x onerror="bad">';
+  const { controller } = setup(url => url.endsWith("/lean/runs") ? { runs: [saved] } : undefined);
+  const p = project("p"); await controller.load(p);
+  const html = controller.render(p);
+  assert.match(html, /<dt>超时阶段<\/dt><dd>&lt;img src=x onerror=&quot;bad&quot;&gt;<\/dd>/);
+  assert.doesNotMatch(html, /<img/);
 });

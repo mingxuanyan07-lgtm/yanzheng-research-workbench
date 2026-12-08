@@ -20,8 +20,16 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 import engine
+import benchmark_service
+import benchmark_sources
+import competition_showcase
+import review_bridge
 import catalog
+import entailment_service
+import falsification_service
+import lean_sketch_service
 import literature_service
+import micro_experiments
 import planner
 import workflow
 import experiments
@@ -31,6 +39,7 @@ import evidence_access
 import theory_examples
 import lean_service
 import lean_api
+import verification_pipeline
 from model_service import ModelService, ModelServiceError
 from storage import ProjectNotFound, Store
 import storage as backup_service
@@ -111,6 +120,15 @@ class Advance(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answers: dict[str, str] = Field(default_factory=dict, max_length=3)
     material: str = Field(default="", max_length=6000)
+
+
+class ModelConfigUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["demo", "deepseek", "qwen"]
+    api_key: str = Field(default="", max_length=1024)
+    model: str = Field(default="", max_length=100)
+    base_url: str = Field(default="", max_length=300)
+    clear_api_key: bool = Field(default=False, strict=True)
 
 
 class ReadingNote(BaseModel):
@@ -257,13 +275,18 @@ class LeanRequest(BaseModel):
         return lean_service.validate_request({"case_id": value})["case_id"]
 
 
+class RedTeamRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    use_model: bool = Field(default=False, strict=True)
+
+
 def project_summary(project):
     record = project["direction_map"]
     selected = next((topic["title"] for topic in record["topics"] if topic["id"] == record["selected_topic_id"]), None)
     return {key: project[key] for key in ("id", "title", "stage", "created_at", "updated_at")} | {"initial_idea": record["initial_idea"], "topic_count": len(record["topics"]), "selected_topic_title": selected, "literature_search_count": len(project.get("literature_searches", []))}
 
 
-def create_app(db_path=None, model_client=None, lean_client=None, evidence_client=None):
+def create_app(db_path=None, model_client=None, lean_client=None, evidence_client=None, *, online_reviews=True):
     application = FastAPI(title="研证本地工作台", version="0.5.0", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
     # Capture once: an old running process must not report a new on-disk build.
     application.state.build = engine.runtime_build_identity()
@@ -271,7 +294,12 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     application.state.store = store
     evidence = evidence_client if evidence_client is not None else evidence_access.EvidenceAccess()
     application.state.evidence_access = evidence
-    model = model_client if model_client is not None else ModelService()
+    competition_demo = os.environ.get("YANZHENG_COMPETITION_DEMO") == "1"
+    online_reviews = online_reviews and not competition_demo
+    model = model_client
+    if model is None:
+        model = (ModelService(env_file=store.path.parent / "demo.env", environ={"YANZHENG_MODEL_PROVIDER": "demo"})
+                 if competition_demo else ModelService())
     application.state.model_service = model
     lean_runs = lean_api.LeanRuns(store, runner=lean_client)
     application.state.lean_runs = lean_runs
@@ -309,6 +337,10 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
                 store.update(project_id, lambda current: workflow.apply_failure(current, call))
                 return JSONResponse({"detail": error.public_message}, status_code=error.http_status)
             call.update({"input_revision": revision, "input_sha256": input_hash, "prompt_version": workflow.PROMPT_VERSION})
+            provider_payload = payload
+            payload, pregate_actions = verification_pipeline.canonicalize_known_source_echoes(provider_payload, project)
+            if pregate_actions:
+                call["pregate_normalizations"] = len(pregate_actions)
             try:
                 workflow.validate_payload(payload, project)
             except (ValueError, TypeError) as error:
@@ -327,13 +359,14 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
                 else:
                     call.update({"application_status": "pending_review",
                                  "summary": "模型结果已保存为待确认修订；当前方向地图、候选和用户选择尚未改变。"})
-                    workflow.store_proposal(current, payload, call)
+                    workflow.store_proposal(current, payload, call, provider_payload=provider_payload,
+                                            source_normalizations=pregate_actions)
 
             result = store.update(project_id, apply)
             model.record_result(call)
             if conflict:
                 return JSONResponse({"detail": call["summary"]}, status_code=409)
-            return result
+            return project_with_pending_status(result)
         finally:
             gate.release()
 
@@ -366,6 +399,10 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     async def invalid_action(request, error):
         return JSONResponse({"detail": str(error)}, status_code=400)
 
+    @application.exception_handler(benchmark_sources.SourceUnavailable)
+    async def unavailable_source(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
     @application.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
         return JSONResponse({"detail": "输入格式不正确：请检查必填内容、选项及字数限制。"}, status_code=422)
@@ -374,9 +411,11 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     def status():
         model_status = model.status()
         configured = model_status["configured"]
-        return {"mode": "qwen" if configured else "demo", "model_connected": model_status["state"] == "verified",
+        provider_id = model_status.get("provider") if model_status.get("provider") in ("deepseek", "qwen") else "qwen"
+        return {"mode": provider_id if configured else "demo", "model_connected": model_status["state"] == "verified",
                 "model": model_status, "storage": "sqlite", "version": "0.5.0", "build": application.state.build,
-                "capabilities": {"direction_generation": "qwen_available" if configured else "demo", "literature_search": "available",
+                "competition_demo": competition_demo,
+                "capabilities": {"direction_generation": f"{provider_id}_available" if configured else "demo", "literature_search": "available",
                                  "model": model_status["state"], "experiments": "randomized_svd",
                                  "skill_workflow": True, "reading_notes": True,
                                  "literature_reference_import": True, "research_action_plan": True,
@@ -385,9 +424,163 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
                                  "theory_workspace": True, "theory_revision_review": True, "formal_verification": False,
                                  "lean_fixed_cases": True, "lean_run_storage": True}}
 
+    @application.get("/api/model/config")
+    def get_model_config():
+        if hasattr(model, "config_summary"):
+            return model.config_summary()
+        model_status = model.status()
+        return {
+            "active_provider": model_status.get("provider", "qwen") if model_status.get("configured") else "demo",
+            "editable": False,
+            "environ_overrides": [],
+            "providers": {},
+        }
+
+    @application.post("/api/model/config")
+    def update_model_config(body: ModelConfigUpdate):
+        if not hasattr(model, "update_local_config"):
+            raise ValueError("当前服务实例不支持在线修改本机模型配置。")
+        config = model.update_local_config(
+            provider=body.provider,
+            api_key=body.api_key,
+            model=body.model,
+            base_url=body.base_url,
+            clear_api_key=body.clear_api_key,
+        )
+        return {"status": status(), "config": config}
+
     @application.get("/api/lean/status")
     def lean_status():
         return {"environment": lean_service.environment()}
+
+    @application.post("/api/lean/warmup")
+    def lean_warmup():
+        result = lean_service.warmup()
+        if result.get("error_code") == "verification_busy":
+            return JSONResponse({"detail": "本机已有 Lean 核验正在运行，请稍后再试。", "warmup": result}, status_code=409)
+        return {"warmup": result}
+
+    @application.get("/api/evaluation/benchmark")
+    def get_evaluation_benchmark():
+        return benchmark_service.benchmark_overview()
+
+    @application.get("/showcase", include_in_schema=False)
+    def competition_entry():
+        return FileResponse(BASE / "static/showcase.html")
+
+    @application.get("/api/showcase/cases/{case}")
+    def get_exhibit(case: Literal["a", "b"]):
+        try:
+            return competition_showcase.exhibit(case)
+        except (KeyError, ValueError, OSError, TypeError, IndexError) as exc:
+            raise HTTPException(503, "案例记录暂时无法核对。请重试或检查公开材料。") from exc
+
+    @application.get("/api/showcase/cases/{case}/{kind}")
+    def get_exhibit_artifact(case: Literal["a", "b"], kind: Literal["paper", "response", "review", "results", "run"]):
+        try:
+            raw, mime, name = competition_showcase.artifact(case, kind)
+        except KeyError as exc:
+            raise HTTPException(404, "该案例没有这项材料。") from exc
+        except (ValueError, OSError, TypeError) as exc:
+            raise HTTPException(503, "公开材料暂时无法核对。") from exc
+        disposition = "inline" if kind == "paper" else "attachment"
+        return Response(raw, media_type=mime, headers={"Content-Disposition": f'{disposition}; filename="{name}"',
+                                                      "X-Content-Type-Options": "nosniff"})
+
+    @application.get("/api/showcase/lean")
+    def get_exhibit_lean():
+        return competition_showcase.lean_summary()
+
+    @application.get("/api/showcase/gate-replay")
+    def get_competition_gate_replay():
+        return Response(competition_showcase.gate_replay(), media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="gate-replay.json"'})
+
+    @application.get("/api/showcase/lean/{kind}")
+    def get_exhibit_lean_record(kind: Literal["controls", "fresh-cache"]):
+        return Response(competition_showcase.lean_artifact(kind), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="lean-{kind}.json"'})
+
+    @application.get("/api/projects/{project_id}/evaluation")
+    def get_project_evaluation(project_id: str):
+        return benchmark_service.evaluate_project(store.get(project_id))
+
+    @application.get("/api/projects/{project_id}/ai-review")
+    def proposal_reviews(project_id: str):
+        project = store.get(project_id)
+        packet_sha, reason = None, None
+        try:
+            packet_sha = review_bridge.packet(project)["packet_sha256"]
+        except ValueError as exc:
+            reason = str(exc)
+        return {"packet_sha256": packet_sha, "unavailable_reason": reason,
+                "direct_model": review_bridge.configured_model() if online_reviews else None,
+                "records": project.get("proposal_ai_reviews", [])}
+
+    @application.get("/api/projects/{project_id}/ai-review/packet")
+    def export_proposal_review_packet(project_id: str):
+        packet = review_bridge.packet(store.get(project_id))
+        return JSONResponse(packet, headers={"Content-Disposition": 'attachment; filename="research-review-packet.json"'})
+
+    @application.post("/api/projects/{project_id}/ai-review/import")
+    def import_proposal_review(project_id: str, body: review_bridge.Result):
+        project = store.update(project_id, lambda p: review_bridge.save(p, body.model_dump(), "imported_file"))
+        return {"records": project["proposal_ai_reviews"]}
+
+    @application.post("/api/projects/{project_id}/ai-review/run")
+    def run_proposal_review(project_id: str):
+        direct_model = review_bridge.configured_model() if online_reviews else None
+        if not direct_model:
+            raise HTTPException(503, "本实例未启用在线审阅，可下载材料交给 Codex。")
+        gate = operation_lock(project_id, "ai_review")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(409, "本项目已有审阅请求正在运行。")
+        try:
+            packet = review_bridge.packet(store.get(project_id))
+            try:
+                result, facts = review_bridge.direct(packet, direct_model)
+            except RuntimeError as exc:
+                raise HTTPException(502, str(exc)) from exc
+            if result["packet_sha256"] != packet["packet_sha256"]:
+                raise HTTPException(502, "服务返回意见与发送的材料指纹不一致。")
+            project = store.update(project_id, lambda p: review_bridge.save(p, result, "openai_responses", **facts))
+            return {"records": project["proposal_ai_reviews"]}
+        finally:
+            gate.release()
+
+    @application.exception_handler(review_bridge.Conflict)
+    async def review_version_conflict(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @application.get("/api/projects/{project_id}/reproducibility")
+    def get_project_reproducibility(project_id: str):
+        return benchmark_service.reproducibility_audit(store.get(project_id))
+
+    @application.get("/api/projects/{project_id}/reproducibility-export")
+    def export_project_reproducibility(project_id: str, format: Literal["md", "tex", "json"] = "md"):
+        audit = benchmark_service.reproducibility_audit(store.get(project_id))
+        if format == "tex":
+            return Response(
+                audit["latex_statement"],
+                media_type="application/x-tex; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="yanzheng-reproducibility-{project_id}.tex"'},
+            )
+        if format == "json":
+            return Response(
+                json.dumps(audit, ensure_ascii=False, indent=2) + "\n",
+                media_type="application/json",
+                headers={"Content-Disposition": f'attachment; filename="yanzheng-reproducibility-{project_id}.json"'},
+            )
+        return Response(
+            audit["markdown_report"],
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="yanzheng-reproducibility-{project_id}.md"'},
+        )
+
+    @application.post("/api/evaluation/tasks/{task_id}/create", status_code=201)
+    def create_evaluation_task_project(task_id: str):
+        project, originals = benchmark_service.create_task_project(task_id, with_original=True)
+        return project_with_pending_status(store.create(project, originals=originals))
 
     @application.get("/api/backups/export")
     def export_backup():
@@ -428,6 +621,28 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     @application.get("/api/lean/cases")
     def lean_cases():
         return {"cases": lean_service.list_cases()}
+
+    @application.get("/api/lean/sketch/templates")
+    def get_lean_sketch_templates():
+        return lean_sketch_service.list_templates()
+
+    @application.get("/api/projects/{project_id}/lean/sketch")
+    def list_project_lean_sketches(project_id: str):
+        project = store.get(project_id)
+        return lean_sketch_service.list_templates() | {"runs": list(project.get("lean_sketch_runs") or [])}
+
+    @application.post("/api/projects/{project_id}/lean/sketch")
+    def run_project_lean_sketch(project_id: str, body: dict):
+        store.get(project_id)
+        record = lean_sketch_service.verify_sketch(body)
+        if record.get("status") == "busy":
+            return JSONResponse({"detail": "受控 Lean 4 战术合成器正在运行，请稍后重试。", "sketch": record}, status_code=409)
+        if record.get("status") in ("passed", "refuted", "timeout", "error"):
+            def append_sketch(current):
+                current.setdefault("lean_sketch_runs", []).append(copy.deepcopy(record))
+            updated = store.update(project_id, append_sketch)
+            return {"sketch": record, "runs": list(updated.get("lean_sketch_runs") or [])}
+        return {"sketch": record, "runs": list(store.get(project_id).get("lean_sketch_runs") or [])}
 
     @application.get("/api/projects/{project_id}/lean/runs")
     def list_lean_runs(project_id: str):
@@ -473,12 +688,13 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
             project = store.create(workflow.initialize_project(form))
             advance_skill(project["id"])
             # Even a failed first call returns the saved input and retry state.
-            return store.get(project["id"])
-        return store.create(engine.create_project(form))
+            return project_with_pending_status(store.get(project["id"]))
+        return project_with_pending_status(store.create(engine.create_project(form)))
 
     def project_with_pending_status(project):
         """Read-only public view: transient staleness flag is never persisted."""
         value = lean_api.project_view(project)
+        value["validation_report"] = verification_pipeline.report(project)
         if isinstance(value.get("workflow"), dict):
             value["workflow"]["pending_proposal_stale"] = workflow.pending_proposal_is_stale(project)
         if isinstance(value.get("research_plan"), dict):
@@ -493,11 +709,18 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     def get_project(project_id: str):
         return project_with_pending_status(store.get(project_id))
 
+    @application.get("/api/projects/{project_id}/validation")
+    def project_validation(project_id: str):
+        return verification_pipeline.report(store.get(project_id))
+
+    def public_update(project_id, mutation):
+        return project_with_pending_status(store.update(project_id, mutation))
+
     @application.post("/api/projects/{project_id}/answers")
     def answer_project(project_id: str, body: Answers):
         if store.get(project_id).get("workflow", {}).get("mode") == "skill":
             return advance_skill(project_id, answers=body.answers)
-        return store.update(project_id, lambda project: engine.answer_questions(project, body.answers))
+        return public_update(project_id, lambda project: engine.answer_questions(project, body.answers))
 
     @application.post("/api/projects/{project_id}/advance")
     def advance_project(project_id: str, body: Advance):
@@ -519,7 +742,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
 
     @application.post("/api/projects/{project_id}/select")
     def select_project(project_id: str, body: Selection):
-        return store.update(project_id, lambda project: engine.select_topic(project, body.topic_id, body.reason))
+        return public_update(project_id, lambda project: engine.select_topic(project, body.topic_id, body.reason))
 
     @application.post("/api/projects/{project_id}/generate")
     def generate_project_directions(project_id: str):
@@ -575,14 +798,14 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         model.record_result(call)
         if conflict:
             return JSONResponse({"detail": call["summary"]}, status_code=409)
-        return result
+        return project_with_pending_status(result)
 
     @application.post("/api/projects/{project_id}/literature-search")
     def search_project_literature(project_id: str, body: LiteratureSearch):
         # Resolve before making requests; network I/O never holds SQLite's write lock.
         project = store.get(project_id)
         record = literature_service.search(project["direction_map"]["initial_idea"], body.query, body.provider, body.limit)
-        return store.update(project_id, lambda current: engine.add_literature_search(current, record))
+        return public_update(project_id, lambda current: engine.add_literature_search(current, record))
 
     @application.post("/api/projects/{project_id}/literature-import")
     def import_project_reference(project_id: str, body: ReferenceImport):
@@ -669,6 +892,22 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         disposition = "attachment; filename=\"paper-original" + Path(filename).suffix.lower() + "\"; filename*=UTF-8''" + quote(filename, safe="")
         return Response(payload, media_type=media_type,
                         headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff"})
+
+    @application.get("/api/projects/{project_id}/documents/{document_id}/blocks")
+    def get_paper_document_blocks(project_id: str, document_id: str):
+        project = store.get(project_id)
+        doc = next((d for d in (project.get("paper_documents") or []) if isinstance(d, dict) and d.get("id") == document_id), None)
+        if doc is None:
+            return JSONResponse({"detail": "本项目未找到该正文文档。"}, status_code=404)
+        return entailment_service.extract_document_blocks(doc)
+
+    @application.get("/api/projects/{project_id}/entailment")
+    def get_project_entailment(project_id: str):
+        return entailment_service.audit_claim_entailment(store.get(project_id))
+
+    @application.get("/api/projects/{project_id}/privacy-audit")
+    def get_project_privacy_audit(project_id: str):
+        return entailment_service.privacy_outbound_audit(store.get(project_id))
 
     @application.post("/api/projects/{project_id}/research-plan/pause")
     def pause_project_research_plan(project_id: str, body: TheoryRequest):
@@ -770,7 +1009,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
 
     @application.post("/api/theory/examples", status_code=201)
     def create_theory_example(body: TheoryExample):
-        return store.create(theory_examples.create_example(body.name))
+        return project_with_pending_status(store.create(theory_examples.create_example(body.name)))
 
     def workspace_with_access(project):
         result = theory.workspace(project)
@@ -783,7 +1022,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
 
     @application.post("/api/projects/{project_id}/theory/card")
     def save_theory_card(project_id: str, body: TheoryCard):
-        return lean_api.project_view(store.update(project_id, lambda current: theory.save_card(current, body.card, body.expected_version)))
+        return public_update(project_id, lambda current: theory.save_card(current, body.card, body.expected_version))
 
     @application.post("/api/projects/{project_id}/theory/propose")
     def propose_theory_revision(project_id: str, body: TheoryPropose):
@@ -841,7 +1080,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
             model.record_result(call)
             if conflict:
                 return JSONResponse({"detail": call["summary"]}, status_code=409)
-            return result
+            return project_with_pending_status(result)
         finally:
             gate.release()
 
@@ -852,14 +1091,14 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     @application.post("/api/projects/{project_id}/theory/checks")
     def save_theory_check(project_id: str, body: CheckMaterial):
         try:
-            return store.update(project_id, lambda current: theory_review.save(current, body.model_dump(exclude_unset=True)))
+            return public_update(project_id, lambda current: theory_review.save(current, body.model_dump(exclude_unset=True)))
         except theory_review.Conflict as error:
             return JSONResponse({"detail": str(error)}, status_code=409)
 
     @application.post("/api/projects/{project_id}/theory/cases")
     def register_theory_case(project_id: str, body: CheckCase):
         try:
-            return store.update(project_id, lambda current: theory_review.register_case(current, body.model_dump()))
+            return public_update(project_id, lambda current: theory_review.register_case(current, body.model_dump()))
         except theory_review.Conflict as error:
             return JSONResponse({"detail": str(error)}, status_code=409)
 
@@ -868,7 +1107,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         if not theory_review.record(store.get(project_id), record_id):
             return JSONResponse({"detail": "本项目没有该核查材料。"}, status_code=404)
         try:
-            return store.update(project_id, lambda current: theory_review.review(current, record_id, body.model_dump()))
+            return public_update(project_id, lambda current: theory_review.review(current, record_id, body.model_dump()))
         except theory_review.Conflict as error:
             return JSONResponse({"detail": str(error)}, status_code=409)
 
@@ -939,7 +1178,7 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         if not theory.failure_record(store.get(project_id), failure_id):
             return JSONResponse({"detail": "本项目没有该失败记录。"}, status_code=404)
         try:
-            return store.update(project_id, lambda current: theory.review_failure(
+            return public_update(project_id, lambda current: theory.review_failure(
                 current, failure_id, body.reason, body.expected_revision, body.request_id))
         except theory.ReviewConflict as error:
             return JSONResponse({"detail": str(error)}, status_code=409)
@@ -959,11 +1198,11 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
 
     @application.post("/api/projects/{project_id}/theory/proposals/{proposal_id}/accept")
     def accept_theory_revision(project_id: str, proposal_id: str, body: TheoryRequest):
-        return lean_api.project_view(store.update(project_id, lambda current: theory.apply_proposal(current, proposal_id)))
+        return public_update(project_id, lambda current: theory.apply_proposal(current, proposal_id))
 
     @application.post("/api/projects/{project_id}/theory/proposals/{proposal_id}/reject")
     def reject_theory_revision(project_id: str, proposal_id: str, body: TheoryReview):
-        return lean_api.project_view(store.update(project_id, lambda current: theory.reject_proposal(current, proposal_id, body.reason)))
+        return public_update(project_id, lambda current: theory.reject_proposal(current, proposal_id, body.reason))
 
     @application.get("/api/projects/{project_id}/theory/export")
     def export_theory(project_id: str, format: Literal["md", "json"] = "md"):
@@ -979,7 +1218,14 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
     @application.get("/api/projects/{project_id}/experiments")
     def experiment_workspace(project_id: str):
         project = store.get(project_id)
-        return experiments.supported(project) | {"defaults": experiments.defaults(), "runs": project.get("experiments", [])}
+        return (
+            experiments.supported(project)
+            | {
+                "defaults": experiments.defaults(),
+                "runs": project.get("experiments", []),
+                "micro_templates": micro_experiments.list_templates(project),
+            }
+        )
 
     @application.post("/api/projects/{project_id}/experiments")
     def run_experiment(project_id: str, body: dict):
@@ -993,9 +1239,55 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
             return JSONResponse({"detail": "此项目的实验正在运行，请等待完成。"}, status_code=409)
         try:
             record = experiments.run(project, config)
-            return store.update(project_id, lambda current: experiments.attach_result(current, record))
+            return public_update(project_id, lambda current: experiments.attach_result(current, record))
         finally:
             gate.release()
+
+    @application.get("/api/projects/{project_id}/micro-experiments")
+    def get_micro_experiments(project_id: str):
+        project = store.get(project_id)
+        dmap = project.get("direction_map") or {}
+        selected_ok = bool(dmap.get("stage") == "topic_selected" and dmap.get("selected_topic_id"))
+        return micro_experiments.list_templates(project) | {
+            "topic_selected": selected_ok,
+            "runs": [r for r in project.get("experiments", []) if r.get("experiment_type") in micro_experiments.TEMPLATES],
+        }
+
+    @application.post("/api/projects/{project_id}/micro-experiments")
+    def run_micro_experiment(project_id: str, body: dict):
+        project = store.get(project_id)
+        dmap = project.get("direction_map") or {}
+        if dmap.get("stage") != "topic_selected" or not dmap.get("selected_topic_id"):
+            return JSONResponse({"detail": "请先在「方向探索」中明确选定一个候选研究方向，再运行受控数值微实验。"}, status_code=409)
+        config = micro_experiments.validate_config(body)
+        gate = operation_lock(project_id, "experiment")
+        if not gate.acquire(blocking=False):
+            return JSONResponse({"detail": "此项目的实验正在运行，请等待完成。"}, status_code=409)
+        try:
+            record = micro_experiments.run(project, config)
+            return public_update(project_id, lambda current: micro_experiments.attach_result(current, record))
+        finally:
+            gate.release()
+
+    @application.get("/api/projects/{project_id}/falsification")
+    def get_project_falsification(project_id: str):
+        return falsification_service.run_falsification_probes(store.get(project_id))
+
+    @application.post("/api/projects/{project_id}/falsification/red-team")
+    def post_project_red_team(project_id: str, body: RedTeamRequest):
+        project = store.get(project_id)
+        return falsification_service.run_red_team_challenge(project, model_service=model, use_model=body.use_model)
+
+    @application.get("/api/pitfalls")
+    def get_workspace_pitfalls(project_id: str | None = Query(default=None)):
+        all_projects = store.list()
+        active = None
+        if project_id:
+            try:
+                active = store.get(project_id)
+            except ProjectNotFound:
+                active = None
+        return falsification_service.workspace_pitfall_ledger(all_projects, active_project=active)
 
     @application.get("/api/projects/{project_id}/experiments/{run_id}/export")
     def export_experiment(project_id: str, run_id: str, format: Literal["json", "csv"] = "json"):
@@ -1003,7 +1295,11 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         run = next((item for item in project.get("experiments", []) if item["id"] == run_id), None)
         if run is None:
             raise ProjectNotFound(run_id)
-        content = experiments.export_csv(run) if format == "csv" else json.dumps(run, ensure_ascii=False, indent=2) + "\n"
+        if format == "csv":
+            csv_exporter = micro_experiments.export_csv if run.get("experiment_type") in micro_experiments.TEMPLATES else experiments.export_csv
+            content = csv_exporter(run)
+        else:
+            content = json.dumps(run, ensure_ascii=False, indent=2) + "\n"
         return Response(content, media_type="text/csv; charset=utf-8" if format == "csv" else "application/json",
                         headers={"Content-Disposition": f'attachment; filename="yanzheng-experiment-{run_id}.{format}"'})
 
@@ -1018,11 +1314,11 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
 
     @application.post("/api/projects/{project_id}/reopen")
     def reopen_project(project_id: str):
-        return store.update(project_id, engine.reopen_project)
+        return public_update(project_id, engine.reopen_project)
 
     @application.get("/api/projects/{project_id}/export")
     def export_project(project_id: str):
-        project = lean_api.project_view(store.get(project_id))
+        project = project_with_pending_status(store.get(project_id))
         engine.assert_saved_direction_map(project["direction_map"])
         return Response(json.dumps(project, ensure_ascii=False, indent=2) + "\n", media_type="application/json", headers={"Content-Disposition": f'attachment; filename="yanzheng-{project["id"]}.json"'})
 
@@ -1032,13 +1328,32 @@ def create_app(db_path=None, model_client=None, lean_client=None, evidence_clien
         return Response(engine.render_plan(project), media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="yanzheng-plan-{project["id"]}.md"'})
 
     @application.get("/api/projects/{project_id}/decision-package")
-    def export_decision_package(project_id: str):
+    def export_decision_package(project_id: str, format: Literal["md", "tex", "json"] = "md"):
         project = store.get(project_id)
         try:
-            content = engine.render_decision_package(project)
+            if format == "tex":
+                tex_content = benchmark_service.render_decision_package_latex(project)
+                return Response(
+                    tex_content,
+                    media_type="application/x-tex; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="yanzheng-decision-package-{project["id"]}.tex"'},
+                )
+            md_content = engine.render_decision_package(project)
+            if format == "json":
+                payload = {
+                    "project_id": project["id"],
+                    "title": project.get("title"),
+                    "markdown": md_content,
+                    "reproducibility": benchmark_service.reproducibility_audit(project),
+                }
+                return Response(
+                    json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                    media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="yanzheng-decision-package-{project["id"]}.json"'},
+                )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        return Response(content, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="yanzheng-decision-package-{project["id"]}.md"'})
+        return Response(md_content, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="yanzheng-decision-package-{project["id"]}.md"'})
 
     @application.get("/")
     def home():

@@ -3,31 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fa">
+  <meta name="theme-color" content="#08080a">
   <meta name="description" content="研证科研工作台：澄清想法、比较研究方向，连接研究简报、文献阅读与首轮实验。">
-  <title>研证 · 从研究问题到验证计划</title>
+  <title>研证 VERITHEO · 从研究猜想到可核验证据</title>
   <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/workbench-polish.css?v=20261021-light">
-  <meta name="yanzheng-ui-version" content="workbench-light-20261021">
+  <link rel="stylesheet" href="/static/workbench-polish.css?v=20261130-phase2">
+  <meta name="yanzheng-ui-version" content="workbench-veritheo-20261130-phase2">
+  <script src="/static/atlas-cosmos.js" defer></script>
   <script src="/static/lean-ui.js" defer></script>
+  <script src="/static/validation-pipeline.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/companion.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="atlas-backdrop" aria-hidden="true">
+    <div class="atlas-aurora aurora-cyan"></div>
+    <div class="atlas-aurora aurora-violet"></div>
+    <div class="atlas-aurora aurora-rose"></div>
+    <div class="atlas-grid"></div>
+    <canvas id="atlas-cosmos" class="atlas-cosmos"></canvas>
+  </div>
   <div class="ambient ambient-one" aria-hidden="true"></div>
   <div class="ambient ambient-two" aria-hidden="true"></div>
   <aside class="sidebar" aria-label="主导航">
-    <a class="brand" href="#explore" aria-label="研证首页">
-      <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span><strong>研证<span class="brand-en">YANZHENG</span></strong><small>RESEARCH STUDIO</small></span>
+    <a class="brand" href="#explore" aria-label="研证 VERITHEO 首页">
+      <span class="brand-symbol" aria-hidden="true">
+        <svg class="brand-crest-svg" viewBox="0 0 38 38" width="34" height="34" focusable="false">
+          <defs>
+            <linearGradient id="crest-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fffdf9"/>
+              <stop offset="52%" stop-color="#e6cfa8"/>
+              <stop offset="100%" stop-color="#8c734b"/>
+            </linearGradient>
+            <linearGradient id="crest-ice" x1="100%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+              <stop offset="58%" stop-color="#cadcf5" stop-opacity="0.72"/>
+              <stop offset="100%" stop-color="#526075" stop-opacity="0.4"/>
+            </linearGradient>
+          </defs>
+          <circle cx="19" cy="19" r="16.5" fill="rgba(255,255,255,0.018)" stroke="rgba(255,255,255,0.12)" stroke-width="0.65"/>
+          <ellipse cx="19" cy="19" rx="15" ry="5.8" transform="rotate(-30 19 19)" fill="none" stroke="url(#crest-gold)" stroke-width="0.9"/>
+          <ellipse cx="19" cy="19" rx="14" ry="5.2" transform="rotate(32 19 19)" fill="none" stroke="url(#crest-ice)" stroke-width="0.8"/>
+          <path d="M19 11.8 L20.1 17.9 L26.2 19 L20.1 20.1 L19 26.2 L17.9 20.1 L11.8 19 L17.9 17.9 Z" fill="url(#crest-gold)"/>
+        </svg>
+      </span>
+      <span class="brand-wordmark">
+        <span class="sr-only">研证 VERITHEO</span>
+        <span class="veritheo-lockup" aria-hidden="true">
+          <span class="veritheo-cn-line">
+            <span class="veritheo-cn">研证</span>
+            <i class="veritheo-spark">✦</i>
+          </span>
+          <span class="veritheo-en">VERITHEO</span>
+        </span>
+      </span>
     </a>
     <div class="nav-label">研究工作区 <span>WORKSPACE</span></div>
     <nav id="navigation">
       <button class="nav-item is-active" type="button" data-view="explore" aria-current="page"><span data-icon="compass"></span><span>方向探索</span><i class="nav-dot"></i></button>
       <button class="nav-item" type="button" data-view="literature"><span data-icon="book"></span><span>文献工作台</span></button>
       <button class="nav-item" type="button" data-view="experiments"><span data-icon="cpu"></span><span>实验工作台</span></button>
+      <button class="nav-item" type="button" data-view="benchmark"><span data-icon="shield"></span><span>实证评估</span></button>
       <button class="nav-item" type="button" data-view="projects"><span data-icon="folder"></span><span>研究项目</span><span class="nav-count" id="nav-project-count">0</span></button>
       <button class="nav-item" type="button" data-view="records"><span data-icon="history"></span><span>研究记录</span></button>
       <button class="nav-item" type="button" data-view="library"><span data-icon="cpu"></span><span>案例与证据</span></button>
@@ -36,16 +74,26 @@
     <div class="sidebar-note"><span class="tiny-cross" aria-hidden="true">↗</span><p>提出问题。核对依据。<br>留下每一次判断。</p></div>
     <div class="sidebar-bottom"><span class="connection-dot"></span><span>本地工作空间</span><span class="version">v0.5.0</span></div>
   </aside>
-  <div class="mobile-header"><a class="mobile-brand" href="#explore">研证 <span>YANZHENG</span></a><button class="icon-button" id="mobile-menu" type="button" aria-label="展开导航" aria-expanded="false"><span data-icon="menu"></span></button></div>
+  <div class="mobile-header"><a class="mobile-brand" href="#explore">研证 <span>VERITHEO</span></a><button class="icon-button" id="mobile-menu" type="button" aria-label="展开导航" aria-expanded="false"><span data-icon="menu"></span></button></div>
   <div class="app-shell">
-    <header class="topbar"><div class="breadcrumb"><span>RESEARCH STUDIO</span><span class="breadcrumb-divider">/</span><span id="view-label">方向探索</span></div><div class="topbar-actions"><span id="top-project-count" class="project-count">0 个研究项目</span><button class="button button-small button-quiet" type="button" data-action="new"><span data-icon="plus"></span>新建研究</button></div></header>
+    <header class="topbar"><div class="breadcrumb"><span>VERITHEO · RESEARCH ATELIER</span><span class="breadcrumb-divider">/</span><span id="view-label">方向探索</span></div><div class="topbar-actions"><span id="top-project-count" class="project-count">0 个研究项目</span><button class="button button-small button-quiet model-config-trigger" type="button" data-action="open-model-config"><span data-icon="cpu"></span><span>模型配置</span></button><button class="button button-small button-quiet" type="button" data-action="new"><span data-icon="plus"></span>新建研究</button></div></header>
     <main id="main" tabindex="-1">
+      <div id="reasoning-telemetry-hud" class="reasoning-telemetry-hud" role="status" aria-live="polite" hidden></div>
       <div id="global-message" class="message global-message" role="status" hidden></div>
       <div id="workspace-recovery" class="workspace-recovery" hidden><p>当前页面的输入草稿会保留。服务恢复后，可以重新读取工作空间。</p><button type="button" class="button button-secondary button-small" data-action="reload-workspace">重新读取工作空间</button></div>
       <section id="screen-explore" class="screen">
         <div class="hero">
-          <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-dot"></span>RESEARCH, WITH REASONS.</div><h1><span class="hero-welcome">把研究问题，<br><em>变成下一步计划。</em></span><span class="hero-resume">继续你的研究。</span></h1><p>为科研起步与课题组讨论准备：理清问题、核对论文、比较方向，带走一份有依据和待办的研究决策包。</p><div class="hero-workflow" aria-label="工作台用途"><span>写下问题</span><i aria-hidden="true">→</i><span>补充依据</span><i aria-hidden="true">→</i><span>比较选择</span><i aria-hidden="true">→</i><span>形成计划</span></div></div>
-          <details class="mode-info"><summary><span class="status-dot"></span><span id="mode-label">正在读取模型状态</span><span data-icon="info"></span></summary><div class="mode-popover"><strong id="mode-title">本地流程与千问生成</strong><p id="mode-description">能力状态正在读取。项目保存在本地；实际检索、阅读和实验状态以对应记录为准。</p><button type="button" class="text-button" data-action="about">查看能力说明 <span aria-hidden="true">↗</span></button></div></details>
+          <div class="hero-copy">
+            <div class="hero-masthead" aria-label="研证 VERITHEO · Veritas and Theorem">
+              <span class="masthead-dot" aria-hidden="true"></span>
+              <span class="masthead-cn" aria-hidden="true">研证</span>
+              <span class="masthead-rule" aria-hidden="true"></span>
+              <span class="masthead-en" aria-hidden="true">VERITHEO</span>
+              <span class="masthead-sep" aria-hidden="true">·</span>
+              <em class="masthead-etymology" aria-hidden="true">Veritas &amp; Theorem</em>
+            </div>
+            <h1><span class="hero-welcome">把研究问题，<br><em>变成下一步计划。</em><span class="hero-latin-script" aria-hidden="true">From Conjecture to Verifiable Proof.</span></span><span class="hero-resume">继续你的研究。</span></h1><p>为科研起步与课题组讨论打造：理清问题、核对论文、比较方向，在受控验证闭环中沉淀一份有依据的研究决策包。</p><div class="hero-workflow" aria-label="工作台用途"><span><b class="wf-roman" aria-hidden="true">I</b>写下问题</span><i aria-hidden="true">✦</i><span><b class="wf-roman" aria-hidden="true">II</b>补充依据</span><i aria-hidden="true">✦</i><span><b class="wf-roman" aria-hidden="true">III</b>比较选择</span><i aria-hidden="true">✦</i><span><b class="wf-roman" aria-hidden="true">IV</b>形成计划</span></div></div>
+          <details class="mode-info"><summary><span class="status-dot"></span><span id="mode-label">正在读取模型状态</span><span data-icon="info"></span></summary><div class="mode-popover"><strong id="mode-title">本地流程与多模型协同</strong><p id="mode-description">能力状态正在读取。项目保存在本地；实际检索、阅读和实验状态以对应记录为准。</p><div class="mode-popover-actions"><button type="button" class="button button-primary button-small" data-action="open-model-config">配置 DeepSeek / API Key</button><button type="button" class="text-button" data-action="about">查看能力说明 <span aria-hidden="true">↗</span></button></div></div></details>
         </div>
         <ol class="stepper" aria-label="研究流程" id="stepper"><li class="is-current" data-step="1"><span class="step-number">01</span><div><strong>澄清问题</strong><small>明确目标与资源</small></div></li><li class="" data-step="2"><span class="step-number">02</span><div><strong>阅读证据</strong><small>记录位置与摘录</small></div></li><li class="" data-step="3"><span class="step-number">03</span><div><strong>比较方向</strong><small>核对依据与限制</small></div></li><li class="" data-step="4"><span class="step-number">04</span><div><strong>形成计划</strong><small>导出研究决策包</small></div></li><li class="" data-step="5"><span class="step-number">05</span><div><strong>反馈修订</strong><small>根据新证据调整</small></div></li></ol>
         <div class="workspace-grid">
@@ -60,7 +108,7 @@
                 <div class="form-divider"></div>
                 <div class="preferences"><label class="select-field" for="goal"><span><span data-icon="target"></span>研究偏好</span><select id="goal" name="goal"><option value="experimental">动手做实验</option><option value="theory">理论与证明</option><option value="comparison">比较与评估</option></select></label><label class="select-field" for="resources"><span><span data-icon="cpu"></span>可用资源</span><select id="resources" name="resources"><option value="laptop">个人电脑</option><option value="gpu">有 GPU / 云算力</option></select></label><label class="select-field" for="time-horizon"><span><span data-icon="clock"></span>首轮时间</span><select id="time-horizon" name="time_horizon"><option value="week">一周以内</option><option value="month">一个月左右</option><option value="flexible">暂不设限</option></select></label></div>
                 <details class="context-field"><summary><span data-icon="plus"></span>补充背景与约束 <span class="optional">选填</span><span class="details-chevron" data-icon="chevron"></span></summary><label class="sr-only" for="context">背景与约束</label><textarea id="context" name="context" maxlength="5000" placeholder="你的研究基础、已读论文、已有数据，以及暂时做不了的事……"></textarea></details>
-                <div class="planning-choice"><label for="planning-mode">开始方式<select id="planning-mode" name="planning_mode"><option value="skill">模型辅助 · 千问</option><option value="demo" selected>本地体验 · 固定规则</option></select></label><p id="intake-model-notice" aria-live="polite">正在读取模型状态；未配置时可使用本地体验。</p></div>
+                <div class="planning-choice"><div class="planning-choice-head"><label for="planning-mode">开始方式<select id="planning-mode" name="planning_mode"><option value="skill">模型辅助 · DeepSeek / 千问</option><option value="demo" selected>本地体验 · 固定规则</option></select></label><button type="button" class="button button-secondary button-small planning-config-btn" data-action="open-model-config"><span data-icon="sparkles"></span>配置模型与 API Key</button></div><p id="intake-model-notice" aria-live="polite">正在读取模型状态；点击右侧按钮即可填写 DeepSeek API Key。</p></div>
                 <div id="form-message" class="message" role="alert" hidden></div>
                 <div class="form-actions intake-actions"><span class="save-note"><span data-icon="shield"></span>创建后自动保存到本机</span><button class="button button-primary" id="create-button" type="submit">创建研究并继续 <span data-icon="arrow-right"></span></button></div><div class="sample-start"><span>想先了解完整流程？</span><button class="text-button" type="button" data-action="create-public-sample">载入公开样例 <span aria-hidden="true">↗</span></button><span>固定示例，不调用模型</span></div>
               </form>
@@ -71,23 +119,105 @@
           <aside class="companion-column" aria-label="研究伙伴">
             <section class="research-tools" aria-labelledby="research-tools-title">
               <div class="tools-heading"><span class="section-kicker">YOUR TOOLKIT</span><h2 id="research-tools-title">让判断有依据</h2></div>
+              <a href="/showcase"><span class="tool-icon" data-icon="orbit"></span><span><strong>打开决赛公开案例</strong><small>操作 PCA 反例，查看随机 SVD 配对实验</small></span><span aria-hidden="true">↗</span></a>
               <a href="#literature"><span class="tool-icon" data-icon="book"></span><span><strong>阅读与证据</strong><small>整理文献，标注实际阅读范围</small></span><span aria-hidden="true">↗</span></a>
               <a href="#experiments"><span class="tool-icon" data-icon="cpu"></span><span><strong>实验与论证</strong><small>查看可用验证，保留结果与缺口</small></span><span aria-hidden="true">↗</span></a>
+              <a href="#benchmark"><span class="tool-icon" data-icon="shield"></span><span><strong>双维实证评估</strong><small>真实科研任务：核查证据可靠性与判断合理性</small></span><span aria-hidden="true">↗</span></a>
               <a href="#records"><span class="tool-icon" data-icon="history"></span><span><strong>记录与导出</strong><small>回看研究选择，带走计划与记录</small></span><span aria-hidden="true">↗</span></a>
             </section>
             <section class="companion-card">
               <div class="companion-header"><span class="section-kicker">RESEARCH GUIDE</span><span class="companion-presence">本地预设提示</span></div>
               <div class="dragon-stage">
-                <div class="dragon-orbit orbit-one" aria-hidden="true"></div><div class="dragon-orbit orbit-two" aria-hidden="true"></div><span class="orbit-spark spark-one" aria-hidden="true">✦</span><span class="orbit-spark spark-two" aria-hidden="true">+</span>
-                <button type="button" class="dragon-greeting" id="dragon-greeting" aria-label="向小研打招呼" aria-describedby="companion-interaction-note">
-                  <img src="/static/assets/research-dragon.png" alt="" class="dragon-image" width="300" height="300" draggable="false">
+                <button type="button" class="dragon-greeting" id="dragon-greeting" aria-label="与小研灵核互动" aria-describedby="companion-interaction-note">
+                  <svg class="astrolabe-svg dragon-image" viewBox="0 0 160 160" width="88" height="88" aria-hidden="true" focusable="false">
+                    <defs>
+                      <radialGradient id="prism-aura" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stop-color="#f3e3c6" stop-opacity="0.34"/>
+                        <stop offset="48%" stop-color="#b8d4f8" stop-opacity="0.1"/>
+                        <stop offset="100%" stop-color="#08080a" stop-opacity="0"/>
+                      </radialGradient>
+                      <linearGradient id="champagne-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#fffaf0" stop-opacity="0.95"/>
+                        <stop offset="38%" stop-color="#e6cfa8" stop-opacity="0.82"/>
+                        <stop offset="72%" stop-color="#6e5d42" stop-opacity="0.35"/>
+                        <stop offset="100%" stop-color="#f3e3c6" stop-opacity="0.9"/>
+                      </linearGradient>
+                      <linearGradient id="platinum-ring" x1="100%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+                        <stop offset="45%" stop-color="#b8d4f8" stop-opacity="0.72"/>
+                        <stop offset="78%" stop-color="#3f4756" stop-opacity="0.28"/>
+                        <stop offset="100%" stop-color="#e2e8f0" stop-opacity="0.85"/>
+                      </linearGradient>
+                      <linearGradient id="facet-tl" x1="20%" y1="15%" x2="85%" y2="90%">
+                        <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.42"/>
+                        <stop offset="45%" stop-color="#3a3d4a" stop-opacity="0.82"/>
+                        <stop offset="100%" stop-color="#121318" stop-opacity="0.95"/>
+                      </linearGradient>
+                      <linearGradient id="facet-tr" x1="80%" y1="15%" x2="15%" y2="90%">
+                        <stop offset="0%" stop-color="#f3e3c6" stop-opacity="0.46"/>
+                        <stop offset="52%" stop-color="#262428" stop-opacity="0.9"/>
+                        <stop offset="100%" stop-color="#0c0d11" stop-opacity="0.96"/>
+                      </linearGradient>
+                      <linearGradient id="facet-bl" x1="15%" y1="10%" x2="85%" y2="95%">
+                        <stop offset="0%" stop-color="#272a35" stop-opacity="0.9"/>
+                        <stop offset="100%" stop-color="#07080b" stop-opacity="0.98"/>
+                      </linearGradient>
+                      <linearGradient id="facet-br" x1="85%" y1="10%" x2="15%" y2="95%">
+                        <stop offset="0%" stop-color="#b8d4f8" stop-opacity="0.32"/>
+                        <stop offset="58%" stop-color="#171922" stop-opacity="0.94"/>
+                        <stop offset="100%" stop-color="#08090c" stop-opacity="0.98"/>
+                      </linearGradient>
+                      <radialGradient id="core-singularity" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+                        <stop offset="35%" stop-color="#f6e7cb" stop-opacity="0.88"/>
+                        <stop offset="75%" stop-color="#b8d4f8" stop-opacity="0.24"/>
+                        <stop offset="100%" stop-color="#b8d4f8" stop-opacity="0"/>
+                      </radialGradient>
+                    </defs>
+                    <circle cx="80" cy="80" r="74" fill="url(#prism-aura)"/>
+                    <g class="astrolabe-dial">
+                      <circle cx="80" cy="80" r="68" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.75"/>
+                      <circle cx="80" cy="80" r="64" fill="none" stroke="rgba(230,207,168,0.34)" stroke-width="1.6" stroke-dasharray="1 15.75"/>
+                      <line x1="80" y1="8" x2="80" y2="15" stroke="rgba(230,207,168,0.6)" stroke-width="1"/>
+                      <line x1="80" y1="145" x2="80" y2="152" stroke="rgba(230,207,168,0.6)" stroke-width="1"/>
+                      <line x1="8" y1="80" x2="15" y2="80" stroke="rgba(255,255,255,0.35)" stroke-width="1"/>
+                      <line x1="145" y1="80" x2="152" y2="80" stroke="rgba(255,255,255,0.35)" stroke-width="1"/>
+                    </g>
+                    <g class="astrolabe-gimbal-a">
+                      <g transform="rotate(-28 80 80)">
+                        <ellipse cx="80" cy="80" rx="60" ry="22" fill="none" stroke="url(#champagne-ring)" stroke-width="1.35"/>
+                        <circle cx="140" cy="80" r="2.6" fill="#fffaf0"/>
+                        <circle cx="140" cy="80" r="6" fill="#e6cfa8" fill-opacity="0.28"/>
+                      </g>
+                    </g>
+                    <g class="astrolabe-gimbal-b">
+                      <g transform="rotate(32 80 80)">
+                        <ellipse cx="80" cy="80" rx="53" ry="19.5" fill="none" stroke="url(#platinum-ring)" stroke-width="1.15"/>
+                        <circle cx="27" cy="80" r="2.1" fill="#e0eeff"/>
+                        <circle cx="27" cy="80" r="5" fill="#b8d4f8" fill-opacity="0.26"/>
+                      </g>
+                    </g>
+                    <circle class="astrolabe-equator" cx="80" cy="80" r="41" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="0.8" stroke-dasharray="2.5 4.5"/>
+                    <g class="astrolabe-prism">
+                      <polygon points="80,35 49,80 80,76" fill="url(#facet-tl)"/>
+                      <polygon points="80,35 111,80 80,76" fill="url(#facet-tr)"/>
+                      <polygon points="49,80 80,125 80,76" fill="url(#facet-bl)"/>
+                      <polygon points="111,80 80,125 80,76" fill="url(#facet-br)"/>
+                      <polygon points="80,35 111,80 80,125 49,80" fill="none" stroke="url(#champagne-ring)" stroke-width="1.15" stroke-linejoin="round"/>
+                      <line x1="80" y1="35" x2="80" y2="125" stroke="rgba(255,255,255,0.34)" stroke-width="0.8"/>
+                      <line x1="49" y1="80" x2="80" y2="76" stroke="rgba(255,255,255,0.28)" stroke-width="0.75"/>
+                      <line x1="80" y1="76" x2="111" y2="80" stroke="rgba(243,227,198,0.38)" stroke-width="0.75"/>
+                      <circle class="astrolabe-nucleus" cx="80" cy="77" r="15" fill="url(#core-singularity)"/>
+                      <path class="astrolabe-star" d="M80 65 L81.8 75.2 L92 77 L81.8 78.8 L80 89 L78.2 78.8 L68 77 L78.2 75.2 Z" fill="#fffdf9"/>
+                    </g>
+                  </svg>
                   <span class="dragon-particles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
                 </button>
               </div>
               <div class="companion-identity"><h2>小研 <span>研究向导</span></h2><p>陪你理清下一步。</p></div>
               <div class="companion-bubble"><span data-icon="quote"></span><p id="companion-tip" aria-live="polite" aria-atomic="true">“我还没想清楚”也没关系。把你最在意的那个问题告诉我。</p></div>
               <div class="companion-actions" aria-label="小研互动"><button type="button" id="companion-next">下一步怎么做 <span aria-hidden="true">↗</span></button><button type="button" id="companion-cheer">给我打气 <span aria-hidden="true">✧</span></button></div>
-              <p class="companion-interaction-note" id="companion-interaction-note">点小研打个招呼 · 预设提示，方向由你决定</p>
+              <p class="companion-interaction-note" id="companion-interaction-note">轻触光学灵核 · 本地预设提示，方向由你决定</p>
               <div class="companion-foot"><span aria-hidden="true">✧</span>好奇心，是研究的第一步。</div>
             </section>
           </aside>
@@ -97,10 +227,112 @@
       <section id="screen-records" class="screen" hidden><div class="page-heading"><div class="eyebrow">FOLLOW THE EVIDENCE</div><h1>研究记录</h1><p>保留想法、选择和修改的来路。</p></div><div id="records-content"></div></section>
       <section id="screen-literature" class="screen" hidden><div class="page-heading"><div class="eyebrow">LOOK UP, THEN READ</div><h1>文献工作台</h1><p>从公开题录找到阅读入口，把实际查询与阅读范围留在记录里。</p></div><div id="literature-content"></div></section>
       <section id="screen-experiments" class="screen" hidden><div class="page-heading"><div class="eyebrow">PUT YOUR IDEA TO THE TEST</div><h1>实验与论证工作台</h1><p>用数值实验或理论论证推进研究，保存依据与缺口，由你确认每一次修订。</p></div><div id="experiments-content"></div></section>
+      <section id="screen-benchmark" class="screen" hidden><div class="page-heading"><div class="eyebrow">EVIDENCE RELIABILITY × JUDGMENT SOUNDNESS</div><h1>实证评估与验证闭环中心</h1><p>分别检查论文证据、模型判断和实际运行记录。<a href="/showcase">查看两份公开案例 ↗</a></p></div><div id="benchmark-content"></div></section>
       <section id="screen-library" class="screen" hidden><div class="page-heading"><div class="eyebrow">EXISTING CASES & EVIDENCE</div><h1>案例与证据</h1><p>查看已有实验、阅读记录和真实案例，再把启发带回自己的问题。</p></div><div id="library-content"></div></section>
-      <section id="screen-about" class="screen" hidden><div class="page-heading"><div class="eyebrow">ABOUT YANZHENG</div><h1>想法向前，证据同行。</h1><p>研证面向数理与 AI 研究起步，连接研究简报、文献、选题与首轮实验。</p></div><div class="about-grid"><section class="panel about-intro"><span class="section-kicker">WHY WE BUILD</span><h2>把好奇心，变成能开始的研究。</h2><p>先整理问题和约束，再检索、阅读与比较。分清输入与假设、检索题录与内容证据，保留你为什么选择一个方向。首轮计划是一份草案，之后应依据验证结果继续修订。</p><div class="about-flow"><span>简报</span><i>→</i><span>文献</span><i>→</i><span>选择</span><i>→</i><span>草案</span><i>→</i><span>证据</span></div></section><section class="panel about-status" id="capability-content"><span class="section-kicker">CURRENT CAPABILITIES</span><h2>能力状态正在读取</h2><p class="about-disclosure">实际模型连接与可用能力由本地服务确认。</p></section></div></section>
-      <footer class="footer"><span>研证 · 让研究有迹可循</span><span>IDEA <i>→</i> EVIDENCE</span></footer>
+      <section id="screen-about" class="screen" hidden><div class="page-heading"><div class="eyebrow">ABOUT VERITHEO · 研证</div><h1>想法向前，证据同行。</h1><p>研证 VERITHEO（Veritas × Theorem）面向数理与 AI 研究起步，连接研究简报、文献、选题、形式化与可复现验证。</p></div><div class="about-grid"><section class="panel about-intro"><span class="section-kicker">WHY WE BUILD</span><h2>把好奇心，变成能开始的研究。</h2><p>先整理问题和约束，再检索、阅读与比较。分清输入与假设、检索题录与内容证据，保留你为什么选择一个方向。首轮计划是一份草案，之后应依据验证结果继续修订。</p><div class="about-flow"><span>简报</span><i>→</i><span>文献</span><i>→</i><span>选择</span><i>→</i><span>草案</span><i>→</i><span>证据</span></div></section><section class="panel about-status" id="capability-content"><span class="section-kicker">CURRENT CAPABILITIES</span><h2>能力状态正在读取</h2><p class="about-disclosure">实际模型连接与可用能力由本地服务确认。</p></section></div></section>
+      <footer class="footer"><span>研证 <em class="footer-en">VERITHEO</em> · 让每一次科学判断有迹可循</span><span class="footer-motto">Veritas <i>✦</i> Theorem <i>✦</i> Reproducibility</span></footer>
     </main>
+  </div>
+  <div class="model-modal-backdrop" id="model-config-modal" role="dialog" aria-modal="true" aria-labelledby="model-modal-title" hidden>
+    <div class="model-modal-card panel">
+      <div class="model-modal-head">
+        <div>
+          <span class="section-kicker">MODEL ENGINE · LOCAL CREDENTIAL VAULT</span>
+          <h2 id="model-modal-title">配置研究规划模型</h2>
+          <p class="model-modal-sub">支持 DeepSeek 官方接口、阿里云百炼千问与纯本地演示。API Key 仅以不回显方式保存在本机 <code>webapp/.env</code>，不写入浏览器缓存或公开导出包。</p>
+        </div>
+        <button type="button" class="icon-button model-modal-close" data-action="close-model-config" aria-label="关闭模型配置"><span data-icon="x"></span></button>
+      </div>
+      <form id="model-config-form" autocomplete="off">
+        <input type="hidden" id="model-provider-input" name="provider" value="deepseek">
+        <div class="provider-tabs" role="tablist" aria-label="选择模型提供方">
+          <button type="button" class="provider-tab is-active" data-action="select-config-provider" data-provider="deepseek" role="tab" aria-selected="true">
+            <div class="provider-tab-top"><strong>DeepSeek</strong><span class="provider-badge">推荐 · 极速接入</span></div>
+            <small>DeepSeek-V3 / R1 官方直连，填好 Key 即用</small>
+          </button>
+          <button type="button" class="provider-tab" data-action="select-config-provider" data-provider="qwen" role="tab" aria-selected="false">
+            <div class="provider-tab-top"><strong>通义千问 Qwen</strong><span class="provider-badge subtle">百炼接口</span></div>
+            <small>需配置百炼 API Key 与匹配的地域兼容地址</small>
+          </button>
+          <button type="button" class="provider-tab" data-action="select-config-provider" data-provider="demo" role="tab" aria-selected="false">
+            <div class="provider-tab-top"><strong>本地规则 Demo</strong><span class="provider-badge subtle">零网络调用</span></div>
+            <small>使用本地结构化规则体验流程，保留已存密钥</small>
+          </button>
+        </div>
+
+        <div class="provider-pane" id="config-pane-deepseek">
+          <div class="model-field-grid">
+            <label for="deepseek-model" class="model-field">
+              <span class="model-field-label">DeepSeek 模型选择 <em>MODEL ID</em></span>
+              <select id="deepseek-model" name="deepseek_model">
+                <option value="deepseek-chat">deepseek-chat · DeepSeek-V3（推荐：高速澄清与方向规划）</option>
+                <option value="deepseek-reasoner">deepseek-reasoner · DeepSeek-R1（深度数理推演与命题论证）</option>
+              </select>
+            </label>
+            <label for="deepseek-base-url" class="model-field">
+              <span class="model-field-label">官方 HTTPS 接入点 <em>ENDPOINT</em></span>
+              <input id="deepseek-base-url" name="deepseek_base_url" type="url" value="https://api.deepseek.com" placeholder="https://api.deepseek.com" spellcheck="false">
+            </label>
+          </div>
+          <div class="model-field key-field">
+            <div class="model-field-head">
+              <label for="deepseek-api-key" class="model-field-label">DeepSeek API Key <em>SECRET KEY</em></label>
+              <span class="key-status-pill" id="deepseek-key-badge">尚未保存密钥</span>
+            </div>
+            <div class="key-input-row">
+              <input id="deepseek-api-key" name="deepseek_api_key" type="password" autocomplete="new-password" maxlength="1024" spellcheck="false" placeholder="粘贴 DeepSeek API Key（例如 sk-...）">
+              <button type="button" class="button button-secondary button-small key-toggle-btn" data-action="toggle-key-visibility" data-target="deepseek-api-key">显示</button>
+            </div>
+            <p class="model-field-hint">可在 <code>platform.deepseek.com</code> 创建 API Key。保存后输入框立即清空，服务端绝不向网页回显明文密钥。</p>
+          </div>
+        </div>
+
+        <div class="provider-pane" id="config-pane-qwen" hidden>
+          <div class="model-field-grid">
+            <label for="qwen-model" class="model-field">
+              <span class="model-field-label">通义千问模型 <em>MODEL ID</em></span>
+              <select id="qwen-model" name="qwen_model">
+                <option value="qwen-plus">qwen-plus · 均衡研究规划（默认）</option>
+                <option value="qwen-max">qwen-max · 复杂方向权衡</option>
+                <option value="qwen-turbo">qwen-turbo · 快速澄清问答</option>
+              </select>
+            </label>
+            <label for="qwen-base-url" class="model-field">
+              <span class="model-field-label">百炼兼容接口地址 <em>COMPATIBLE BASE URL</em></span>
+              <input id="qwen-base-url" name="qwen_base_url" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" spellcheck="false">
+            </label>
+          </div>
+          <div class="model-field key-field">
+            <div class="model-field-head">
+              <label for="qwen-api-key" class="model-field-label">百炼 API Key <em>DASHSCOPE_API_KEY</em></label>
+              <span class="key-status-pill" id="qwen-key-badge">尚未保存密钥</span>
+            </div>
+            <div class="key-input-row">
+              <input id="qwen-api-key" name="qwen_api_key" type="password" autocomplete="new-password" maxlength="1024" spellcheck="false" placeholder="粘贴阿里云百炼 API Key（sk-...）">
+              <button type="button" class="button button-secondary button-small key-toggle-btn" data-action="toggle-key-visibility" data-target="qwen-api-key">显示</button>
+            </div>
+            <p class="model-field-hint">请确保 API Key 与地域兼容接口地址一致（如华北2北京 <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>）。</p>
+          </div>
+        </div>
+
+        <div class="provider-pane" id="config-pane-demo" hidden>
+          <div class="demo-pane-card">
+            <strong>纯本地规则模式（零外部模型请求）</strong>
+            <p>切换为本地规则模式后，新建与推进研究不再向外部大模型发送任何数据，也不会消耗 API 额度。此前在本机保存过的 DeepSeek 或千问密钥会继续保留在 <code>webapp/.env</code> 中，随时可一键切回。</p>
+          </div>
+        </div>
+
+        <div id="model-config-message" class="message" role="alert" hidden></div>
+
+        <div class="model-modal-foot">
+          <button type="button" class="text-button clear-key-btn" id="clear-provider-key-btn" data-action="clear-provider-key" hidden>清除本机已保存的该提供方密钥</button>
+          <div class="model-modal-actions">
+            <button type="button" class="button button-secondary" data-action="close-model-config">取消</button>
+            <button type="submit" class="button button-primary" id="save-model-config-btn"><span data-icon="check"></span><span id="save-model-config-label">保存并启用 DeepSeek</span></button>
+          </div>
+        </div>
+      </form>
+    </div>
   </div>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

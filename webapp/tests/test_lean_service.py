@@ -41,9 +41,7 @@ def passing_payload():
     """A transport fixture based on reviewed bytes, with no Lean process call."""
     case = lean_worker.load_cases()["nat_add_zero"]
     elaborated = clean_audit()["elaborated_type"]
-    source = ((lean_worker.PROJECT / "Audit.lean").read_text(encoding="utf-8").rstrip() + "\n\n"
-              + (lean_worker.PROJECT / case["file"]).read_text(encoding="utf-8").rstrip()
-              + "\n\n#yanzheng_audit " + case["target"] + "\n")
+    source = lean_worker.compilation_source(case, lean_worker.reviewed_sources(case))
     return {
         "worker_protocol": "lean-fixed-v1", "case_id": case["case_id"], "status": "passed",
         "formal_statement": {"source": case["statement"], "target": case["target"],
@@ -55,7 +53,7 @@ def passing_payload():
                         "lean_version": "fixture: no compiler invoked", "lean_commit": lean_worker.LEAN_COMMIT,
                         "dependencies": [{"name": "Lean core / bundled Std", "version": "4.33.1"}]},
         "diagnostics": [], "duration_ms": 1.0, "trust": lean_worker._trust(clean_audit()),
-        "execution": {"compiler_started": True, "exit_code": 0, "timed_out": False,
+        "execution": {"compiler_started": True, "case_started": True, "exit_code": 0, "timed_out": False,
                       "output_limited": False, "limiter_applied": True,
                       "resource_limits": {"wall_seconds": 10.0, "is_general_security_sandbox": False}},
     }
@@ -104,6 +102,7 @@ class LeanWorkerResultContractTest(unittest.TestCase):
             ("execution", "exit_code", 1),
             ("execution", "exit_code", False),
             ("execution", "compiler_started", False),
+            ("execution", "case_started", False),
             ("execution", "timed_out", True),
             ("execution", "output_limited", True),
             ("execution", "limiter_applied", False),
@@ -151,7 +150,8 @@ class LeanWorkerResultContractTest(unittest.TestCase):
         self.assertEqual(json.loads(options["input_bytes"]), {"case_id": "nat_add_zero", "timeout_seconds": 0.5})
         self.assertNotIn("DASHSCOPE_API_KEY", options["env"])
         self.assertNotIn("PYTHONPATH", options["env"])
-        self.assertLessEqual(options["timeout_seconds"], 10.5)
+        self.assertEqual(options["timeout_seconds"], .5 + lean_worker.AUDITOR_BUILD_SECONDS
+                         + lean_worker.PREPARATION_SECONDS + lean_worker.WORKER_OVERHEAD_SECONDS)
         self.assertLessEqual(options["max_bytes"], 1_048_576)
 
     def test_outer_timeout_start_and_output_failures_never_become_passed(self):

@@ -46,7 +46,7 @@ def exact_truncated_svd(matrix, rank):
     return (left[:, :rank] * singular_values[:rank]) @ right[:rank, :]
 
 
-def randomized_svd(matrix, rank, p, q, seed, max_width):
+def randomized_svd(matrix, rank, p, q, seed, max_width, with_basis=False):
     _load_numpy()
     omega = np.random.default_rng(seed).standard_normal((matrix.shape[1], max_width))[:, :rank + p]
     basis, _ = np.linalg.qr(matrix @ omega, mode="reduced")
@@ -55,7 +55,8 @@ def randomized_svd(matrix, rank, p, q, seed, max_width):
         basis, _ = np.linalg.qr(matrix @ dual, mode="reduced")
     small = basis.T @ matrix
     left, singular_values, right = np.linalg.svd(small, full_matrices=False)
-    return ((basis @ left[:, :rank]) * singular_values[:rank]) @ right[:rank, :]
+    approximation = ((basis @ left[:, :rank]) * singular_values[:rank]) @ right[:rank, :]
+    return (approximation, basis) if with_basis else approximation
 
 
 def make_datasets(config):
@@ -151,6 +152,7 @@ def execute(config):
             if baseline_error <= 1e-12:
                 raise ArithmeticError("nonzero baseline required")
             dataset["baseline"] = {"method": "exact_truncated_svd", "relative_error": baseline_error,
+                                   "optimal_spectral_residual": float(singular_values[rank]),
                                    "singular_tail_relative_error": tail_error, "timing_ms": summary([row["time_ms"] for row in baseline_runs]),
                                    "individual_runs": baseline_runs}
             result["datasets"].append(dataset)
@@ -162,8 +164,13 @@ def execute(config):
             for seed in range(config["repeats"]):
                 for setting_index in order_rng.permutation(len(settings)):
                     p, q = settings[int(setting_index)]
-                    approximation, milliseconds = _measured(randomized_svd, matrix, rank, p, q, seed, max_width)
+                    (approximation, basis), milliseconds = _measured(randomized_svd, matrix, rank, p, q, seed, max_width, True)
                     error = float(np.linalg.norm(matrix - approximation, "fro") / norm)
+                    spectral_error = float(np.linalg.norm(matrix - approximation, 2))
+                    projection_error = float(np.linalg.norm(matrix - basis @ (basis.T @ matrix), 2))
+                    upper_bound = projection_error + float(singular_values[rank])
+                    orthogonality = float(np.linalg.norm(basis.T @ basis - np.eye(basis.shape[1]), 2))
+                    spectral_tolerance = max(1e-12, float(singular_values[0]) * 1e-9)
                     tolerance = max(1e-10, baseline_error * 1e-9)
                     if error < baseline_error - tolerance:
                         result["checks"]["significantly_below_optimum_count"] += 1
@@ -172,10 +179,17 @@ def execute(config):
                         result["checks"]["floating_point_tiny_below_baseline_count"] += 1
                     result["checks"]["optimal_rank_error_checks"] += 1
                     row = {"dataset_id": dataset["id"], "p": p, "q": q, "sampling_seed": seed,
+                           "spectral_residual": spectral_error, "projection_residual": projection_error,
+                           "optimal_spectral_residual": float(singular_values[rank]), "spectral_upper_bound": upper_bound,
+                           "bound_ratio": spectral_error / upper_bound, "orthogonality_error": orthogonality,
+                           "spectral_tolerance": spectral_tolerance,
                            "relative_error": error, "baseline_error": baseline_error, "baseline_error_ratio": error / baseline_error,
                            "time_ms": milliseconds, "matrix_passes": 2 * q + 2, "sample_width": rank + p,
                            "matrix_entry_visits": (2 * q + 2) * config["rows"] * config["cols"], "matrix_sha256": dataset["matrix_sha256"]}
                     result["rows"].append(row)
+                    if spectral_error > upper_bound + spectral_tolerance or orthogonality > 1e-8:
+                        raise ArithmeticError("projection and truncation bound or orthogonality failed")
+                    result["checks"]["spectral_bound_checks"] = result["checks"].get("spectral_bound_checks", 0) + 1
                     per_setting[(p, q)].append(row)
                     result["metrics"]["randomized_run_count"] += 1
             for p, q in settings:

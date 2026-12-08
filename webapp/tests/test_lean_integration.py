@@ -7,11 +7,13 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
 
 import lean_service
+import lean_worker
 
 
 RUN_RECORDS = []
@@ -57,6 +59,9 @@ class LeanFixedCasesIntegrationTest(unittest.TestCase):
         self.assertIn("exit_code", record["execution"])
         self.assertIsInstance(record["execution"]["resource_limits"], dict)
         limits = record["execution"]["resource_limits"]
+        self.assertEqual(limits["preparation_wall_seconds"], 60)
+        self.assertEqual(limits["auditor_build_wall_seconds"], 45)
+        self.assertEqual(limits["total_compiler_wall_seconds"], limits["preparation_wall_seconds"] + limits["wall_seconds"])
         self.assertGreater(limits["wall_seconds"], 0)
         self.assertLessEqual(limits["wall_seconds"], 30)
         self.assertLessEqual(limits["lean_memory_mb"], 512)
@@ -80,6 +85,7 @@ class LeanFixedCasesIntegrationTest(unittest.TestCase):
                 self.assertEqual(record["status"], "passed", record.get("error"))
                 self.assertEqual(record["execution"]["exit_code"], 0)
                 self.assertTrue(record["execution"]["compiler_started"])
+                self.assertTrue(record["execution"]["case_started"])
                 self.assertTrue(record["formal_statement"]["source"])
                 self.assertTrue(record["formal_statement"]["elaborated"])
                 self.assertTrue(record["trust"]["audit_completed"])
@@ -136,9 +142,24 @@ class LeanFixedCasesIntegrationTest(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "wall_timeout")
         self.assertFalse(result["trust"]["passed"])
         self.assertFalse(result["trust"]["audit_completed"])
-        # Time includes starting/stopping both the isolated worker and Lean;
-        # a broad ceiling detects an escaped child without asserting timings.
-        self.assertLess(result["duration_ms"], 10000)
+        self.assertTrue(result["execution"]["case_started"])
+        self.assertEqual(result["execution"]["timeout_phase"], "verification")
+        self.assertLess(result["execution"]["case_duration_ms"], 1500)
+        # Preparation is separately bounded, not charged as mathematical work.
+        self.assertLess(result["duration_ms"], 45000)
+
+    def test_preparation_deadline_is_environment_failure_not_a_mathematical_result(self):
+        # Deliberately shorten only preparation for this real-process fault
+        # injection. Production remains 30s; no source/trust rule is changed.
+        with patch.object(lean_worker,"PREPARATION_SECONDS",.05):
+            result=lean_worker.execute("nat_add_zero",timeout_seconds=10)
+        RUN_RECORDS.append(copy.deepcopy(result))
+        self.assertEqual(result["status"],"unavailable")
+        self.assertEqual(result["error"]["code"],"preparation_timeout")
+        self.assertEqual(result["execution"]["timeout_phase"],"preparation")
+        self.assertFalse(result["execution"]["case_started"])
+        self.assertFalse(result["trust"]["passed"])
+        self.assertFalse(result["trust"]["audit_completed"])
 
 
 if __name__ == "__main__":

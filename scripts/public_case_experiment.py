@@ -1,7 +1,7 @@
 """Executable public-case A protocol and B diagnostic; not a new theorem/benchmark.
 
-Run --suite smoke for implementation checks (6 rows). The 90-row full suite has
-not been executed unless its own dated output says so. BLAS threads are bounded.
+Run --suite smoke for six configurations or --suite full for 90. With
+--paired-qr, each configuration runs both QR strategies on the same inputs.
 """
 import os
 for variable in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
@@ -17,13 +17,19 @@ import time
 import numpy as np
 
 
-def randomized_svd(a, rank, oversampling, power, seed):
+def randomized_svd(a, rank, oversampling, power, seed, *, intermediate_qr=True):
     rng = np.random.default_rng(seed)
     width = min(rank + oversampling, min(a.shape))
-    q = np.linalg.qr(a @ rng.standard_normal((a.shape[1], width)), mode="reduced")[0]
-    for _ in range(power):
-        qt = np.linalg.qr(a.T @ q, mode="reduced")[0]
-        q = np.linalg.qr(a @ qt, mode="reduced")[0]
+    sample = a @ rng.standard_normal((a.shape[1], width))
+    if intermediate_qr:
+        q = np.linalg.qr(sample, mode="reduced")[0]
+        for _ in range(power):
+            qt = np.linalg.qr(a.T @ q, mode="reduced")[0]
+            q = np.linalg.qr(a @ qt, mode="reduced")[0]
+    else:
+        for _ in range(power):
+            sample = a @ (a.T @ sample)
+        q = np.linalg.qr(sample, mode="reduced")[0]
     small = q.T @ a
     u, s, vt = np.linalg.svd(small, full_matrices=False)
     reconstruction = ((q @ u[:, :rank]) * s[:rank]) @ vt[:rank]
@@ -31,7 +37,7 @@ def randomized_svd(a, rank, oversampling, power, seed):
     return reconstruction, orthogonality, width
 
 
-def run(suite, out):
+def run(suite, out, *, paired_qr=False):
     out.mkdir(parents=True, exist_ok=True)
     m, n = (256, 192) if suite == "smoke" else (512, 384)
     ranks, powers, seeds, repeats = ((10,), (0, 1), (0,), 1) if suite == "smoke" else ((10, 20), (0, 1, 2), range(5), 3)
@@ -58,24 +64,35 @@ def run(suite, out):
                 optimal2 = float(np.linalg.norm(reference_residual, 2))
                 optimal_f = float(np.linalg.norm(reference_residual, "fro"))
                 for power in powers:
-                    timings = []
-                    for _ in range(repeats):
-                        started = time.perf_counter()
-                        approx, orthogonality, width = randomized_svd(a, rank, 10, power, seed)
-                        timings.append((time.perf_counter() - started) * 1000)
-                    residual = a - approx
-                    error2 = float(np.linalg.norm(residual, 2))
-                    error_f = float(np.linalg.norm(residual, "fro"))
-                    if not (orthogonality < 1e-10 and error2 >= optimal2 * (1 - 1e-10) and np.isfinite(error_f)):
-                        raise RuntimeError("Implementation sanity checks failed; stop before drawing conclusions")
-                    rows.append(dict(family=family, m=m, n=n, k=rank, p=10, q=power, seed=seed,
-                        matrix_sha256=matrix_hash, repeats=repeats,
-                        algorithm_ms_median=float(np.median(timings)),
-                        reference_svd_ms=reference_ms, spectral_ratio=error2 / optimal2,
-                        frobenius_ratio=error_f / optimal_f, q_orthogonality=orthogonality,
-                        block_matrix_products=2 * power + 2,
-                        equivalent_single_vector_products=(2 * power + 2) * width,
-                        leading_matmul_flops_estimate=2 * m * n * width * (2 * power + 2)))
+                    strategies = ("each_step", "final_only") if paired_qr else ("each_step",)
+                    timings = {method: [] for method in strategies}
+                    last = {}
+                    for repeat in range(repeats):
+                        order = strategies if (seed + repeat) % 2 == 0 else strategies[::-1]
+                        for method in order:
+                            started = time.perf_counter()
+                            last[method] = randomized_svd(a, rank, 10, power, seed,
+                                                         intermediate_qr=(method == "each_step"))
+                            timings[method].append((time.perf_counter() - started) * 1000)
+                    for method in strategies:
+                        approx, orthogonality, width = last[method]
+                        residual = a - approx
+                        error2 = float(np.linalg.norm(residual, 2))
+                        error_f = float(np.linalg.norm(residual, "fro"))
+                        if not (orthogonality < 1e-10 and np.isfinite(error2) and np.isfinite(error_f)
+                                and error2 >= optimal2 * (1 - 1e-10) and error_f >= optimal_f * (1 - 1e-10)):
+                            raise RuntimeError("Implementation sanity checks failed; stop before drawing conclusions")
+                        row = dict(family=family, m=m, n=n, k=rank, p=10, q=power, seed=seed,
+                            matrix_sha256=matrix_hash, repeats=repeats,
+                            algorithm_ms_median=float(np.median(timings[method])),
+                            reference_svd_ms=reference_ms, spectral_ratio=error2 / optimal2,
+                            frobenius_ratio=error_f / optimal_f, q_orthogonality=orthogonality,
+                            block_matrix_products=2 * power + 2,
+                            equivalent_single_vector_products=(2 * power + 2) * width,
+                            leading_matmul_flops_estimate=2 * m * n * width * (2 * power + 2))
+                        if paired_qr:
+                            row["qr_strategy"] = method
+                        rows.append(row)
     with (out / "results.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -92,7 +109,10 @@ def run(suite, out):
          "interpretation": "谱范数残差最优仍可只捕获1而非10的方差；不能只据此验收PCA。这个构造并不证明特定随机SVD算法会输出Z=e3。重复奇异值下最优方向不唯一。"}
     (out / "B-diagnostic.json").write_text(json.dumps(b, ensure_ascii=False, indent=2), encoding="utf-8")
     result = {"run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "suite": suite, "rows": len(rows), "numpy": np.__version__, "python": platform.python_version(),
+        "suite": suite, "rows": len(rows), "configuration_count": len(rows) // (2 if paired_qr else 1),
+        "paired_qr": paired_qr, "algorithm_runs": len(rows) * repeats,
+        "results_sha256": hashlib.sha256((out / "results.csv").read_bytes()).hexdigest(),
+        "numpy": np.__version__, "python": platform.python_version(),
         "platform": platform.system(), "machine": platform.machine(), "blas_threads": 1,
         "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "status": "implementation_checks_passed",
@@ -106,5 +126,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", choices=["smoke", "full"], default="smoke")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--paired-qr", action="store_true", help="Compare QR after each block product with final-only QR.")
     args = parser.parse_args()
-    run(args.suite, Path(args.output).resolve())
+    run(args.suite, Path(args.output).resolve(), paired_qr=args.paired_qr)

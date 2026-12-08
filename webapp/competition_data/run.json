@@ -1,0 +1,18 @@
+{
+  "run_at": "2026-11-30T16:05:16+00:00",
+  "suite": "full",
+  "rows": 180,
+  "configuration_count": 90,
+  "paired_qr": true,
+  "algorithm_runs": 540,
+  "results_sha256": "182da1da48360d9c4a8a83c878e810e0b1f04330cc80bada010d05f2d46c3b9d",
+  "numpy": "2.5.4",
+  "python": "3.12.14",
+  "platform": "Windows",
+  "machine": "AMD64",
+  "blas_threads": 1,
+  "runner_sha256": "d20256cc3d3263a0f2965fab5f1426cdd5ab3db18e13fa35d5743703434ffd4b",
+  "status": "implementation_checks_passed",
+  "scope": "有限合成矩阵实验；不是普遍定理，也未测试真实数据。",
+  "timing_scope": "矩阵生成、参考SVD、残差测量与算法分别计算；算法计时含随机采样、QR、小SVD和重构。访问代价另列，不把不同q称作同预算。"
+}

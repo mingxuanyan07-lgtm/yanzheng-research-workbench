@@ -160,7 +160,7 @@ def _evidence_catalog(project):
             continue
         seen.add(note_id)
         result.append({"note_id": note_id, "origin": origin,
-            "origin_label": "预置案例的人工整理笔记；不是当前用户阅读" if origin == "curated_example" else "用户确认的阅读笔记；内容未由程序独立核实",
+            "origin_label": "预置公开案例的阅读笔记" if origin == "curated_example" else "用户确认的阅读笔记；内容未由程序独立核实",
             "run_id": note["run_id"], "source_id": note["source_id"],
             "title": source["title"], "authors": copy.deepcopy(source.get("authors", [])),
             "url": url, "year_or_version": version, "locator": note["locator"],
@@ -714,6 +714,8 @@ def apply_proposal(project, proposal_id):
     if (proposal["base_card_version"] != workspace(project)["card_version"]
             or proposal["context_fingerprint"] != context_fingerprint(project)):
         raise ValueError("问题卡、选题或证据上下文已变化，不能接受过期提议；请重新生成并审阅。")
+    from verification_pipeline import validate_pending_integrity
+    validate_pending_integrity(project, proposal, "theory")
     updated, stamp = copy.deepcopy(project), engine.now()
     state = _state(updated)
     _archive_card(state, stamp, "user_accepted_proposal")

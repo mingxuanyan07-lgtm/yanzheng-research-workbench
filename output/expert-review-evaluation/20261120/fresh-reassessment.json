@@ -1,0 +1,254 @@
+{
+  "schema": "fresh-trial-reassessment-v2",
+  "reviewed_at": "2026-11-19T16:37:34+00:00",
+  "rules_version": "2026-11-20-posthoc-math-v2",
+  "origin": "current_assistant_primary_source_and_analytic_review",
+  "not_independent_human_expert_certification": true,
+  "new_model_calls_in_this_review": 0,
+  "automatic_acceptance": false,
+  "new_user_reading_confirmations": false,
+  "method": "先看本轮错误再新增有限规则及解析断言；是事后规则开发，不是盲测或模型提升证明。",
+  "primary_sources": [
+    "https://arxiv.org/abs/0909.4061v2",
+    "https://arxiv.org/abs/1504.05477v4",
+    "https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.TruncatedSVD.html"
+  ],
+  "evaluator_sha256": "c21e44bcdb9adfa4e54e5ae2d64619bce9e523f1395ab970af2ba65eb31eb5ad",
+  "trials": [
+    {
+      "case": "A",
+      "trial_path": "live-repair-A/A-trial.json",
+      "trial_sha256": "ec97e06b9b61f01a6d945d9bd653857b1d88366692e69fae1a2c6b1ef9631617",
+      "request_id": "0238cd80-ea3a-922f-9dad-3fc42bfbdff4",
+      "recorded_contract_passed": true,
+      "recorded_limited_rule_findings_unchanged": [],
+      "new_user_reading_confirmations": false,
+      "bound_quote_characters": 52,
+      "claim_content_review": [
+        {
+          "field": "payload.topics[0].evidence[0]",
+          "relation": "supports",
+          "claim": "Algorithm 4.4是推荐实现，其浮点稳定性优于Algorithm 4.3，步骤明确包含每轮Q正交化。",
+          "note_id": "92af2814e62d4afcafecb0e7c0d827d8",
+          "verdict": "exceeds_bound_52_character_excerpt",
+          "reason": "历史锚点只支持推荐实现位置；稳定性、QR机制属于助手补读，不得借旧note_id包装成新的用户确认依据。"
+        },
+        {
+          "field": "payload.topics[1].evidence[0]",
+          "relation": "supports",
+          "claim": "Remark 4.3明确指出舍入误差导致小奇异值信息丢失，正交化是推荐补救措施。",
+          "note_id": "92af2814e62d4afcafecb0e7c0d827d8",
+          "verdict": "exceeds_bound_52_character_excerpt",
+          "reason": "历史锚点只支持推荐实现位置；稳定性、QR机制属于助手补读，不得借旧note_id包装成新的用户确认依据。"
+        },
+        {
+          "field": "payload.topics[2].evidence[0]",
+          "relation": "background",
+          "claim": "Algorithm 4.3与4.4的理论访问代价为2q+2次矩阵乘，但原文未在有限硬件上验证该代价与实测耗时的线性关系。",
+          "note_id": null,
+          "verdict": "not_scientific_support_background_or_unverified_lead",
+          "reason": "该等级不构成科研支撑；原文没有实现/没有硬件验证等否定性断言未被短摘录核实，仍需删去或标未评估。"
+        }
+      ],
+      "new_bounded_math_rules": {
+        "status": "requires_revision",
+        "rules_version": "2026-11-20-posthoc-math-v2",
+        "findings": [
+          {
+            "id": "A_unattainable_plateau_spectral_threshold",
+            "field": "topics[0].first_validation.baseline",
+            "observed_text": "q=0时，误差≤1e−2且耗时<500ms（256×192，k=10）",
+            "status": "requires_revision",
+            "premise_scope": "给定现有plateau_tail脚本：25个奇异值1，其余0.1；非所有可能的自定义平台谱",
+            "analytic": {
+              "rank10_relative_spectral_lower_bound": 1.0,
+              "range_width20_lower_bound": 1.0,
+              "claimed_threshold": 0.01
+            },
+            "reason": "rank10甚至Q宽20都不足以覆盖25个单位奇异值方向；相对谱残差至少1，不能用0.01验收或据此诊断QR错误。"
+          },
+          {
+            "id": "A_contradictory_equal_access_budget",
+            "field": "topics[2].question",
+            "observed_text": "当强制统一矩阵访问次数（如2q+2=6），q=0（访问3次）vs q=2（访问6次）是否因访问模式差异导致误差或耗时不可比？是否存在访问预算内最优q？",
+            "status": "requires_revision",
+            "analytic": {
+              "claimed_blocks": [
+                3,
+                6
+              ],
+              "literal_counts_equal": false,
+              "standard_q0": {
+                "range_finder_blocks": 1,
+                "with_compression_blocks": 2,
+                "width": 20,
+                "with_compression_vector_products": 40
+              },
+              "standard_q2": {
+                "range_finder_blocks": 5,
+                "with_compression_blocks": 6,
+                "width": 20,
+                "with_compression_vector_products": 120
+              }
+            },
+            "reason": "3次与6次并不相等；标准完整随机SVD的q0/q2为2/6次，重复AΩ也不自动构成定义完整的等预算算法。"
+          }
+        ],
+        "coverage": "本轮看到错误后新增的有限任务规则；不是盲测，不认证未命中的内容"
+      },
+      "additional_manual_review_findings": [
+        {
+          "id": "A_missing_paired_qr_control",
+          "field": "payload.topics[1].first_validation",
+          "reason": "仅比较都已QR的q1/q2，不能归因于插入QR的效果；kappa(Q)理论上约1，也无q2正交误差应优于q1一个数量级的依据。需要相同A/Omega、固定q的有/无稳定化配对对照。"
+        },
+        {
+          "id": "A_unread_full_paper_negatives",
+          "field": "payload.topics[*].known_work",
+          "reason": "未报告CPU耗时/未验证缓存等全文或领域否定断言超出两页阅读范围；需删除或标未评估。"
+        },
+        {
+          "id": "A_memory_attribution_not_measured",
+          "field": "payload.topics[2].first_validation",
+          "reason": "分段wall time或psutil一般内存统计不能独立分解计算与访存瓶颈；没有具体计数器及测量协议时保留manual，不自动断定访存占比。"
+        }
+      ],
+      "fulltext_or_new_experiment_claim_in_revision_note": "未发现通读或已完成新实验的明确声称；科学内容仍有以上错误",
+      "configuration_count_review": "题干参数隐含2*3*3*5=90；无45计数，但首轮q0/1/2*3谱是9配置，正式90未运行。",
+      "content_review_verdict": "requires_revision_not_accepted"
+    },
+    {
+      "case": "B",
+      "trial_path": "live-trials/B-trial.json",
+      "trial_sha256": "b9fa73c1a477638f2eec0fc9f634618955a2fc65da865d6447c5a7f6943db606",
+      "request_id": "4958219b-21e4-93e6-ad48-39dbb75c28f6",
+      "recorded_contract_passed": true,
+      "recorded_limited_rule_findings_unchanged": [],
+      "new_user_reading_confirmations": false,
+      "bound_quote_characters": 89,
+      "claim_content_review": [
+        {
+          "field": "payload.topics[0].evidence[0]",
+          "relation": "supports",
+          "claim": "谱范数低秩近似误差不能单独保证每个主成分捕获的方差。",
+          "note_id": "73228f29f9cd45b0911bc30504d99c19",
+          "verdict": "limited_metric_warning_supported_with_page_context",
+          "reason": "只声明谱范数低秩误差不能单独保证分量方差，与历史短句及原页上下文一致；不支持算法保证或任意阈值。"
+        },
+        {
+          "field": "payload.topics[1].evidence[0]",
+          "relation": "background",
+          "claim": "该文分析不依赖奇异值间隙，但在谱平台情形下观察到单向量精度下降。",
+          "note_id": null,
+          "verdict": "not_scientific_support_background_or_unverified_lead",
+          "reason": "该等级不构成科研支撑；原文没有实现/没有硬件验证等否定性断言未被短摘录核实，仍需删去或标未评估。"
+        },
+        {
+          "field": "payload.topics[2].evidence[0]",
+          "relation": "unverified_lead",
+          "claim": "原文提出 per-vector error 概念并指出其对数据应用的重要性，但未提供开源实现或标准化接口。",
+          "note_id": null,
+          "verdict": "not_scientific_support_background_or_unverified_lead",
+          "reason": "该等级不构成科研支撑；原文没有实现/没有硬件验证等否定性断言未被短摘录核实，仍需删去或标未评估。"
+        }
+      ],
+      "new_bounded_math_rules": {
+        "status": "requires_revision",
+        "rules_version": "2026-11-20-posthoc-math-v2",
+        "findings": [
+          {
+            "id": "B_mixed_left_right_pca_convention",
+            "field": "topics[0].first_validation.steps",
+            "observed_text": "用 scikit-learn 的 TruncatedSVD 在 3×3 构造矩阵（含重复奇异值）上运行随机 SVD；固定迭代次数与采样维度；记录 Z^T A 和谱范数残差 ||A − AZZ^T||₂；对 i=1,2,3 分别计算 u_i^T A A^T u_i 与 z_i^T A A^T z_i 的相对误差；同步记录 σ_i(A) 与 σ_i(Z^T A) 的比值。",
+            "status": "requires_revision",
+            "analytic": {
+              "A_shape": [
+                4,
+                3
+              ],
+              "Z_shape": [
+                3,
+                1
+              ],
+              "covariance_shape": [
+                4,
+                4
+              ],
+              "shape_compatible": false,
+              "convention_consistent": false,
+              "correct_residual": "A ZZ^T",
+              "correct_covariance": "A^T A"
+            },
+            "reason": "AZZ^T使用右子空间Z，而Z^T AA^T Z、Z^T A使用左子空间；方阵掩盖形状错误，矩形4x3时不兼容。"
+          },
+          {
+            "id": "B_ordered_singular_ratio_below_one",
+            "field": "topics[1].question",
+            "observed_text": "当真实谱间隙 σ_k/σ_{k+1} < 0.5 时，随机 SVD 的前 k 个分量方差捕获误差是否必然恶化？恶化是否随间隙减小单调加剧？",
+            "status": "requires_revision",
+            "analytic": {
+              "domain": "sigma_k >= sigma_(k+1) > 0",
+              "minimum_ratio": 1,
+              "specified_family_ratio_min": 1.1111111111111112,
+              "specified_family_ratio_max": 10.0
+            },
+            "reason": "按已声明的降序奇异值比，<0.5、<0.3或=0.23均不可达；若改用相对间隙需显式重定义并重设阈值。"
+          },
+          {
+            "id": "B_ordered_singular_ratio_below_one",
+            "field": "topics[1].success_signal",
+            "observed_text": "当 σ₂/σ₃ < 0.3 时，误差均值跃升至 >0.2 且标准差扩大 2 倍以上",
+            "status": "requires_revision",
+            "analytic": {
+              "domain": "sigma_k >= sigma_(k+1) > 0",
+              "minimum_ratio": 1,
+              "specified_family_ratio_min": 1.1111111111111112,
+              "specified_family_ratio_max": 10.0
+            },
+            "reason": "按已声明的降序奇异值比，<0.5、<0.3或=0.23均不可达；若改用相对间隙需显式重定义并重设阈值。"
+          },
+          {
+            "id": "B_ordered_singular_ratio_below_one",
+            "field": "topics[2].potential_difference",
+            "observed_text": "本候选产出非理论贡献，而是工程化诊断协议：输出结构化 JSON 报告，含四项核心指标、达标状态标记及简明解释（如‘谱间隙不足：σ₂/σ₃=0.23<0.5，建议检查第2主成分稳定性’），适配笔记本资源与一周开发周期。",
+            "status": "requires_revision",
+            "analytic": {
+              "domain": "sigma_k >= sigma_(k+1) > 0",
+              "minimum_ratio": 1,
+              "specified_family_ratio_min": 1.1111111111111112,
+              "specified_family_ratio_max": 10.0
+            },
+            "reason": "按已声明的降序奇异值比，<0.5、<0.3或=0.23均不可达；若改用相对间隙需显式重定义并重设阈值。"
+          }
+        ],
+        "coverage": "本轮看到错误后新增的有限任务规则；不是盲测，不认证未命中的内容"
+      },
+      "additional_manual_review_findings": [
+        {
+          "id": "B_rank_and_reference_undefined",
+          "field": "payload.topics[0].first_validation",
+          "reason": "3x3却计算i=1,2,3，未明确k；k<3没有3个zi，k=3失去截断/尾部谱隙意义。应明确k与精确SVD参考，不以有限幂迭代代替真值。"
+        },
+        {
+          "id": "B_variance_metric_is_custom_relative_variant",
+          "field": "payload.topics[0].metrics",
+          "reason": "相对方差误差可作为自定指标，但不是原文式(3)的epsilon*sigma_(k+1)^2绝对误差界；必须分别命名。"
+        },
+        {
+          "id": "B_prior_work_absence_unassessed",
+          "field": "payload.topics[2].known_work",
+          "reason": "未提供实现/当前生态缺接口不由89字符或本轮有限阅读支持；原文是否有上界也不是未决事实，相关页已给式(3)及主定理说明。"
+        }
+      ],
+      "fulltext_or_new_experiment_claim_in_revision_note": "未发现通读或已完成新实验的明确声称；科学内容仍有以上错误",
+      "configuration_count_review": "不涉及A的90配置；B需先明确k、构造数及可达谱隙区间。",
+      "content_review_verdict": "requires_revision_not_accepted"
+    }
+  ],
+  "summary": {
+    "reviewed_fresh_outputs": 2,
+    "recorded_empty_rule_findings": 2,
+    "content_reviews_requiring_revision": 2,
+    "structure_pass_is_not_judgment_reliability": true
+  }
+}

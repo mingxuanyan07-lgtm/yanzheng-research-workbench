@@ -1,0 +1,19 @@
+{
+  "prompt_version": "skill-workflow-v1.5",
+  "trials": [
+    {
+      "case": "A",
+      "actual_attempts": 1,
+      "request_id": "0238cd80-ea3a-922f-9dad-3fc42bfbdff4",
+      "provider_status": "success",
+      "contract_passed": true,
+      "stage": "directions_ready",
+      "bounded_rule_findings": 0,
+      "automatically_accepted": false
+    }
+  ],
+  "explicit_operator_repair": true,
+  "automatic_retries": 0,
+  "research_database_modified": false,
+  "scope": "Selected public-task trial(s); contract and limited known-error rules are separate from scientific truth. No proof or formal 90-configuration experiment was run."
+}

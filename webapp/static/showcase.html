@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#172823">
+  <title>公开案例 · 研证</title>
+  <link rel="stylesheet" href="/static/showcase.css">
+  <script src="/static/showcase.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳至案例</a>
+  <header><div class="wrap top"><a class="brand" href="/" aria-label="研证工作台首页">研证 <span>VERITHEO</span></a><a href="/#benchmark">返回实证评估 ↗</a></div></header>
+  <main id="main" class="wrap">
+    <div class="intro"><p class="kicker">公开科研案例</p><h1>一次研究判断，<br class="small-only">如何经得起检验？</h1>
+      <p>从模型的原话出发，用论文、对照实验和反例，决定一项研究如何继续。</p></div>
+    <nav class="cases" aria-label="选择公开案例">
+      <a href="?case=b" data-case="b"><span>案例 B</span><strong>PCA 的验收指标</strong></a>
+      <a href="?case=a" data-case="a"><span>案例 A</span><strong>随机 SVD 的实验基线</strong></a>
+    </nav>
+    <p id="notice" role="status" aria-live="polite">正在读取案例记录…</p>
+    <button id="retry" type="button" hidden>重新读取</button>
+    <article id="exhibit" hidden>
+      <div class="grid">
+        <section class="judgment" aria-labelledby="decision-title">
+          <p class="kicker">研究判断</p><h2 id="decision-title"></h2><p id="verdict"></p>
+          <h3>模型提出的条件</h3><blockquote id="model-claim"></blockquote>
+          <a id="model-link" href="#" download>下载模型原始返回 ↓</a>
+          <h3>Codex 审阅记录</h3><p id="reason"></p>
+          <details><summary>模型提议怎样进入验证？</summary><p>工作台先保存模型提议，检查字段和本项目来源。支撑或限制论断必须匹配同一来源的阅读笔记。通过后再核查数学条件，按任务运行数值实验或形式命题，分别保存证据与判断。</p><p id="replay-summary"></p><a href="/api/showcase/gate-replay" download>下载逐次回放记录 ↓</a></details>
+          <details><summary>查看记录来源</summary><dl><dt>生成模型</dt><dd id="model-name"></dd><dt>请求 ID</dt><dd id="request-id"></dd><dt>审阅方式</dt><dd>重放 2026 年 11 月 20 日存档的 Codex 判断</dd></dl><a id="review-link" download>下载当时的完整审阅 ↓</a></details>
+        </section>
+        <section class="lab" aria-labelledby="lab-title">
+          <p class="kicker" id="lab-kicker"></p><h2 id="lab-title"></h2>
+          <div id="pca" hidden>
+            <p>在两个坐标轴之间旋转候选方向，观察两项指标。</p>
+            <div class="angle-line"><label for="angle">候选方向与第一轴的夹角</label><output id="angle-value" for="angle"></output></div>
+            <input id="angle" type="range" min="0" max="90" step="1" value="90">
+            <div class="presets"><button type="button" data-angle="0">第一轴 0°</button><button type="button" data-angle="45">中间 45°</button><button type="button" data-angle="90">第三轴 90°</button></div>
+            <div class="reading"><div><strong>谱残差平方</strong><output id="residual" for="angle"></output></div><div class="track"><i class="constant"></i></div><small>最优秩一基线为 18，越小越好</small></div>
+            <div class="reading"><div><strong>方向捕获能量</strong><output id="energy" for="angle"></output></div><div class="track"><i id="energy-bar"></i></div><small>最优单方向为 18，越大越好</small></div>
+            <p class="finding" id="pca-result" aria-live="polite"></p>
+            <details><summary>查看矩阵与计算</summary><p>令 D = diag(3, 3, 1)，上下堆叠 D 和 −D 得到按列中心化的 6 × 3 矩阵 A。取右方向 z = (cos θ, 0, sin θ)。AᵀA 的对角元为 18、18、2，捕获能量为 18 cos² θ + 2 sin² θ。第二轴始终与 z 正交，故残差平方恒等于 18。将能量除以 5 可得到样本方差，其比例相同。</p></details>
+          </div>
+          <div id="qr" hidden>
+            <p>在相同矩阵和随机起点上比较每步 QR 与仅末步 QR。表内每项取五个种子的中位数。</p>
+            <div class="filters"><label>奇异值谱<select id="family"><option value="plateau_tail">平台与衰减尾部</option><option value="slow_decay">缓慢衰减</option><option value="exponential">指数衰减</option></select></label><label>目标秩<select id="rank"><option>10</option><option>20</option></select></label></div>
+            <table><caption id="qr-caption"></caption><thead><tr><th scope="col">幂次数 q</th><th scope="col">矩阵块乘</th><th scope="col">每步 QR</th><th scope="col">仅末步 QR</th></tr></thead><tbody id="qr-rows"></tbody></table>
+            <p class="finding" id="qr-result"></p><div class="links"><a id="csv-link" download>下载实验明细 ↓</a><a id="run-link" download>运行清单 ↓</a></div>
+          </div>
+        </section>
+      </div>
+      <section class="sources"><p class="kicker">论文与证据</p><h2>回到原文</h2><p id="scope"></p><div id="passages"></div>
+        <details><summary>核对固定版本与文件指纹</summary><dl><dt>论文</dt><dd id="paper-label"></dd><dt>PDF SHA-256</dt><dd id="paper-sha"></dd></dl></details>
+      </section>
+      <section class="sources"><p class="kicker">形式化验证</p><h2>Lean 实际核验了什么？</h2><p id="lean-summary" role="status">正在读取工具链对照记录…</p>
+        <details><summary>查看范围与运行明细</summary><p>这些对照覆盖固定短引理、应拒绝的证明、限时退出，以及参数模板的正反命题。每次通过都须有对应命题的内核与公理审计。操作系统重启后的冷启动仍待单独测量。</p>
+        <div class="links"><a href="/api/showcase/lean/controls" download>下载正反对照 ↓</a><a href="/api/showcase/lean/fresh-cache" download>下载首次构建与复用记录 ↓</a></div></details></section>
+    </article>
+    <noscript><p>请启用浏览器的 JavaScript 以操作案例。</p></noscript>
+  </main>
+</body></html>
